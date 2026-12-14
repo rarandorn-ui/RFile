@@ -124,7 +124,9 @@ class KirimCepatActivity : ComponentActivity() {
         if (hasil.values.all { it }) {
             aksi?.invoke()
         } else {
-            tampilStatus("Izin belum lengkap. Fitur ini tidak bisa jalan tanpa izin itu.")
+            // Di Android 12 ke bawah, lokasi "Perkiraan" saja tidak cukup untuk Nearby
+            val petunjukLokasi = if (Build.VERSION.SDK_INT < 33) " Untuk lokasi, pilih yang Tepat (bukan Perkiraan)." else ""
+            tampilStatus("Izin belum lengkap.$petunjukLokasi Fitur ini tidak bisa jalan tanpa izin itu.")
         }
     }
 
@@ -247,6 +249,9 @@ class KirimCepatActivity : ComponentActivity() {
         if (Build.VERSION.SDK_INT >= 33) {
             izin.add("android.permission.NEARBY_WIFI_DEVICES")
         } else {
+            // Android 12 ke bawah: Nearby mengecek lokasi kasar dan lokasi tepat sekaligus.
+            // Kalau lokasi kasar tidak ikut diminta, Play Services menolak dengan kode 8034.
+            izin.add(Manifest.permission.ACCESS_COARSE_LOCATION)
             izin.add(Manifest.permission.ACCESS_FINE_LOCATION)
         }
         return izin
