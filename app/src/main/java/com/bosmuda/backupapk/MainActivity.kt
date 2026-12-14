@@ -17,6 +17,8 @@ import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ListView
+import android.view.ViewGroup
+import android.widget.BaseAdapter
 import android.widget.RadioButton
 import android.widget.RadioGroup
 import android.widget.TextView
@@ -63,7 +65,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var btnBagikan: Button
     private lateinit var btnPilihBerkas: Button
     private lateinit var btnDukung: Button
-    private lateinit var adapterList: ArrayAdapter<String>
+    private lateinit var adapterList: BaseAdapter
 
     // Semua aplikasi, dan hasil pencarian yang sedang ditampilkan
     private var daftar: List<AplikasiItem> = emptyList()
@@ -97,6 +99,16 @@ class MainActivity : ComponentActivity() {
             )
         } catch (e: SecurityException) {
             // Izin tidak bisa disimpan permanen, tetap lanjut untuk sesi ini
+        }
+        // LOST.DIR dibuat sistem kartu SD untuk berkas yang dipulihkan, bukan untuk simpanan
+        if (DocumentFile.fromTreeUri(this, uri)?.name.equals("LOST.DIR", ignoreCase = true)) {
+            Toast.makeText(
+                this,
+                "LOST.DIR itu folder pemulihan sistem. Pilih folder lain, misalnya Download atau buat folder baru.",
+                Toast.LENGTH_LONG
+            ).show()
+            lanjutSetelahFolder = null
+            return@registerForActivityResult
         }
 
         val kunci = if (sedangPilihSd) KUNCI_SD else KUNCI_INTERNAL
@@ -152,7 +164,7 @@ class MainActivity : ComponentActivity() {
         tampilkanHalaman(0)
 
         listApp.choiceMode = ListView.CHOICE_MODE_MULTIPLE
-        adapterList = ArrayAdapter(this, android.R.layout.simple_list_item_multiple_choice, mutableListOf<String>())
+        adapterList = DaftarAplikasi()
         listApp.adapter = adapterList
 
         // Mencatat centang ke daftar paket, supaya tidak hilang saat daftar disaring
@@ -290,14 +302,33 @@ class MainActivity : ComponentActivity() {
             daftar.filter { it.nama.lowercase().contains(kata) || it.paket.lowercase().contains(kata) }
         }
 
-        adapterList.clear()
-        adapterList.addAll(tampil.map { it.nama })
         adapterList.notifyDataSetChanged()
 
         listApp.clearChoices()
         tampil.forEachIndexed { i, app -> listApp.setItemChecked(i, app.paket in dicentang) }
 
         perbaruiStatus()
+    }
+
+    /** Baris daftar aplikasi dengan ikon. Centang tetap dicatat oleh ListView dan di [dicentang]. */
+    private inner class DaftarAplikasi : BaseAdapter() {
+        override fun getCount(): Int = tampil.size
+        override fun getItem(posisi: Int): Any = tampil[posisi]
+        override fun getItemId(posisi: Int): Long = posisi.toLong()
+
+        override fun getView(posisi: Int, convert: View?, parent: ViewGroup?): View {
+            val app = tampil[posisi]
+            val baris = (convert as? BarisCentang) ?: BarisCentang(this@MainActivity)
+            baris.nama.text = app.nama
+            baris.setChecked(app.paket in dicentang)
+            baris.ikon.setImageDrawable(null)
+            val kunci = "app:${app.paket}"
+            baris.ikon.tag = kunci
+            IkonCache.ambil(kunci, { bitmapDariDrawable(packageManager.getApplicationIcon(app.paket), 96) }) { bmp ->
+                if (baris.ikon.tag == kunci) baris.ikon.setImageBitmap(bmp)
+            }
+            return baris
+        }
     }
 
     private fun perbaruiStatus() {
@@ -436,14 +467,25 @@ class MainActivity : ComponentActivity() {
             return
         }
 
-        siapkanBerkas(terpilih) { siap, gagal ->
-            if (siap.isEmpty()) {
+        // APK biasa langsung dikirim dari lokasi aslinya, tanpa disalin dulu
+        val (biasa, terpisah) = terpilih.partition { it.sumber.size == 1 }
+        val langsung = biasa.map { Uri.fromFile(File(it.sumber[0])) }
+        if (terpisah.isEmpty()) {
+            selesai("Siap dikirim: ${langsung.size} berkas.")
+            bukaKirimCepat(langsung)
+            return
+        }
+
+        // Aplikasi terpisah (split) harus digabung jadi .apks dulu, jadi bagian ini masih menunggu
+        siapkanBerkas(terpisah) { siap, gagal ->
+            val semua = langsung + siap.map { Uri.fromFile(it) }
+            if (semua.isEmpty()) {
                 selesai("Tidak ada berkas yang bisa disiapkan.\n" + gagal.joinToString("\n"))
                 return@siapkanBerkas
             }
-            val ringkasan = "Siap dikirim: ${siap.size} berkas."
+            val ringkasan = "Siap dikirim: ${semua.size} berkas."
             selesai(if (gagal.isEmpty()) ringkasan else ringkasan + "\nGagal:\n" + gagal.joinToString("\n"))
-            bukaKirimCepat(siap.map { Uri.fromFile(it) })
+            bukaKirimCepat(semua)
         }
     }
 

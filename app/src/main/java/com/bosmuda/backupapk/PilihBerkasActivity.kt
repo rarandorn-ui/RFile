@@ -5,6 +5,7 @@ import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Typeface
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -14,6 +15,8 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.BaseAdapter
+import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.Button
 import android.widget.CheckBox
 import android.widget.LinearLayout
@@ -281,10 +284,13 @@ class PilihBerkasActivity : ComponentActivity() {
         return akar
     }
 
-    /** Satu baris daftar: kotak centang untuk berkas, panah untuk folder. */
+    /** Satu baris daftar: ikon (gambar, video, APK, atau lencana jenis), kotak centang untuk berkas, panah untuk folder. */
     private class Pegangan(ctx: Context) {
         val baris = LinearLayout(ctx)
         val cb = CheckBox(ctx)
+        val kotakIkon = FrameLayout(ctx)
+        val lencana = TextView(ctx)
+        val gambar = ImageView(ctx)
         val nama = TextView(ctx)
         val ket = TextView(ctx)
         val panah = TextView(ctx)
@@ -292,12 +298,24 @@ class PilihBerkasActivity : ComponentActivity() {
         init {
             val d = ctx.resources.displayMetrics.density
             fun px(n: Int) = (n * d).toInt()
+            val ukuranIkon = px(48)
             baris.orientation = LinearLayout.HORIZONTAL
             baris.gravity = Gravity.CENTER_VERTICAL
             baris.setPadding(px(12), px(10), px(12), px(10))
             cb.isClickable = false
             cb.isFocusable = false
             baris.addView(cb)
+
+            lencana.gravity = Gravity.CENTER
+            lencana.textSize = 11f
+            lencana.setTextColor(0xFFFFFFFF.toInt())
+            lencana.setTypeface(null, Typeface.BOLD)
+            kotakIkon.addView(lencana, FrameLayout.LayoutParams(ukuranIkon, ukuranIkon))
+            gambar.scaleType = ImageView.ScaleType.CENTER_CROP
+            gambar.visibility = View.GONE
+            kotakIkon.addView(gambar, FrameLayout.LayoutParams(ukuranIkon, ukuranIkon))
+            baris.addView(kotakIkon, LinearLayout.LayoutParams(ukuranIkon, ukuranIkon).apply { marginStart = px(8) })
+
             val kolom = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
             nama.textSize = 15f
             nama.setTextColor(0xFF212121.toInt())
@@ -308,12 +326,35 @@ class PilihBerkasActivity : ComponentActivity() {
             kolom.addView(nama)
             kolom.addView(ket)
             baris.addView(kolom, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-                marginStart = px(8)
+                marginStart = px(12)
             })
-            panah.text = "›"
+
+            panah.text = "\u203A"
             panah.textSize = 20f
             panah.setTextColor(0xFF9A9A9A.toInt())
             baris.addView(panah)
+        }
+    }
+
+    private fun pasangLencana(p: Pegangan, teks: String, warna: Int) {
+        p.lencana.text = teks
+        p.lencana.setBackgroundColor(warna)
+    }
+
+    private fun muatGambar(p: Pegangan, file: File, ext: String) {
+        val kunci = "f:${file.path}"
+        p.gambar.tag = kunci
+        IkonCache.ambil(kunci, {
+            when {
+                ext in EXT_GAMBAR -> bitmapGambar(file.path, 96)
+                ext in EXT_VIDEO -> bitmapVideo(file.path, 96)
+                else -> bitmapApk(packageManager, file.path, 96)
+            }
+        }) { bmp ->
+            if (p.gambar.tag == kunci) {
+                p.gambar.setImageBitmap(bmp)
+                p.gambar.visibility = View.VISIBLE
+            }
         }
     }
 
@@ -326,25 +367,51 @@ class PilihBerkasActivity : ComponentActivity() {
             val e = entri[posisi]
             val p = (convert?.tag as? Pegangan) ?: Pegangan(this@PilihBerkasActivity).also { it.baris.tag = it }
             p.nama.text = e.label
+            p.gambar.setImageDrawable(null)
+            p.gambar.visibility = View.GONE
+            p.gambar.tag = null
             when {
                 e.lokasi -> {
                     p.ket.text = "Lokasi penyimpanan"
+                    pasangLencana(p, "DIR", 0xFF1A73E8.toInt())
                     p.cb.visibility = View.INVISIBLE
                     p.panah.visibility = View.VISIBLE
                 }
                 e.isDir -> {
                     p.ket.text = "Folder"
+                    pasangLencana(p, "DIR", 0xFFE0A100.toInt())
                     p.cb.visibility = View.INVISIBLE
                     p.panah.visibility = View.VISIBLE
                 }
                 else -> {
+                    val ext = e.file.name.substringAfterLast('.', "").lowercase()
                     p.ket.text = formatUkuran(e.file.length())
                     p.cb.visibility = View.VISIBLE
                     p.cb.isChecked = dipilih.containsKey(e.file.path)
                     p.panah.visibility = View.INVISIBLE
+                    when {
+                        ext in EXT_GAMBAR -> {
+                            pasangLencana(p, "IMG", 0xFF43A047.toInt())
+                            muatGambar(p, e.file, ext)
+                        }
+                        ext in EXT_VIDEO -> {
+                            pasangLencana(p, "VID", 0xFFE53935.toInt())
+                            muatGambar(p, e.file, ext)
+                        }
+                        ext == "apk" -> {
+                            pasangLencana(p, "APK", 0xFF00897B.toInt())
+                            muatGambar(p, e.file, ext)
+                        }
+                        ext in EXT_MUSIK -> pasangLencana(p, ext.uppercase(), 0xFF8E24AA.toInt())
+                        else -> pasangLencana(p, if (ext.isEmpty()) "FILE" else ext.take(4).uppercase(), 0xFF757575.toInt())
+                    }
                 }
             }
             return p.baris
         }
     }
 }
+
+private val EXT_GAMBAR = setOf("jpg", "jpeg", "png", "gif", "webp", "bmp")
+private val EXT_VIDEO = setOf("mp4", "mkv", "3gp", "webm", "mov", "avi")
+private val EXT_MUSIK = setOf("mp3", "m4a", "wav", "ogg", "flac", "aac")
