@@ -1,0 +1,350 @@
+package com.bosmuda.backupapk
+
+import android.Manifest
+import android.content.ActivityNotFoundException
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.os.Environment
+import android.provider.Settings
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.widget.BaseAdapter
+import android.widget.Button
+import android.widget.CheckBox
+import android.widget.LinearLayout
+import android.widget.ListView
+import android.widget.TextView
+import androidx.activity.ComponentActivity
+import androidx.activity.OnBackPressedCallback
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
+import java.io.File
+
+/**
+ * Pemilih berkas untuk "Kirim file lain", seperti ShareIt:
+ * ketuk file untuk mencentang, ketuk folder untuk masuk, lalu tekan KIRIM.
+ * Bisa memilih banyak file dari beberapa folder sebelum dikirim.
+ */
+class PilihBerkasActivity : ComponentActivity() {
+
+    private lateinit var tvJalur: TextView
+    private lateinit var panelIzin: LinearLayout
+    private lateinit var list: ListView
+    private lateinit var tvRingkas: TextView
+    private lateinit var btnKirim: Button
+
+    // null berarti daftar lokasi penyimpanan (Memori internal, Kartu SD)
+    private var folder: File? = null
+    private var lokasi: List<Pair<String, File>> = emptyList()
+    private val entri = mutableListOf<Entri>()
+    private val dipilih = linkedMapOf<String, File>()
+    private var sudahMuat = false
+
+    private val daftar = Daftar()
+
+    private val izinBaca = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
+        perbaruiIzin()
+    }
+
+    private class Entri(val file: File, val label: String, val isDir: Boolean, val lokasi: Boolean)
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContentView(buatTampilan())
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                naikKeAtas()
+            }
+        })
+        list.adapter = daftar
+        list.setOnItemClickListener { _, _, posisi, _ ->
+            val e = entri.getOrNull(posisi) ?: return@setOnItemClickListener
+            when {
+                e.isDir -> {
+                    folder = e.file
+                    muatIsi()
+                }
+                else -> gantiPilihan(e.file)
+            }
+        }
+        btnKirim.setOnClickListener { kirimPilihan() }
+        perbaruiBawah()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        perbaruiIzin()
+    }
+
+    // ---------- Izin akses berkas ----------
+
+    private fun punyaAkses(): Boolean =
+        if (Build.VERSION.SDK_INT >= 30) {
+            Environment.isExternalStorageManager()
+        } else {
+            ContextCompat.checkSelfPermission(this, Manifest.permission.READ_EXTERNAL_STORAGE) ==
+                PackageManager.PERMISSION_GRANTED
+        }
+
+    private fun perbaruiIzin() {
+        if (punyaAkses()) {
+            panelIzin.visibility = View.GONE
+            if (!sudahMuat) {
+                sudahMuat = true
+                muatIsi()
+            }
+        } else {
+            panelIzin.visibility = View.VISIBLE
+            sudahMuat = false
+        }
+    }
+
+    private fun mintaIzin() {
+        if (Build.VERSION.SDK_INT >= 30) {
+            val pengaturan = Intent(
+                Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                Uri.parse("package:$packageName"),
+            )
+            try {
+                startActivity(pengaturan)
+            } catch (e: ActivityNotFoundException) {
+                startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
+            }
+        } else {
+            izinBaca.launch(Manifest.permission.READ_EXTERNAL_STORAGE)
+        }
+    }
+
+    // ---------- Isi folder ----------
+
+    private fun lokasiPenyimpanan(): List<Pair<String, File>> {
+        val hasil = mutableListOf<Pair<String, File>>()
+        val utama = Environment.getExternalStorageDirectory()
+        hasil.add("Memori internal" to utama)
+        getExternalFilesDirs(null).filterNotNull().forEach { dir ->
+            // Dari .../Android/data/paket/files dicari akar kartu SD-nya
+            val akar = File(dir.absolutePath.substringBefore("/Android/"))
+            val sudahAda = hasil.any { it.second.canonicalPath == akar.canonicalPath }
+            if (akar.exists() && !sudahAda) hasil.add("Kartu SD" to akar)
+        }
+        return hasil
+    }
+
+    private fun muatIsi() {
+        val f = folder
+        entri.clear()
+        if (f == null) {
+            lokasi = lokasiPenyimpanan()
+            lokasi.forEach { (nama, file) -> entri.add(Entri(file, nama, true, true)) }
+            tvJalur.text = "Pilih lokasi penyimpanan"
+        } else {
+            val isi = f.listFiles()
+            if (isi == null) {
+                tvJalur.text = "${f.absolutePath}\nFolder ini tidak bisa dibuka"
+            } else {
+                tvJalur.text = f.absolutePath
+                isi.filter { !it.name.startsWith(".") }
+                    .sortedWith(compareBy<File>({ !it.isDirectory }, { it.name.lowercase() }))
+                    .forEach { entri.add(Entri(it, it.name, it.isDirectory, false)) }
+            }
+        }
+        daftar.notifyDataSetChanged()
+        list.setSelection(0)
+    }
+
+    private fun naikKeAtas() {
+        val f = folder
+        if (f == null) {
+            finish()
+            return
+        }
+        val induk = f.parentFile
+        val adalahLokasi = lokasi.any { it.second.canonicalPath == f.canonicalPath }
+        folder = if (adalahLokasi || induk == null) null else induk
+        muatIsi()
+    }
+
+    // ---------- Pilihan ----------
+
+    private fun gantiPilihan(file: File) {
+        if (dipilih.containsKey(file.path)) {
+            dipilih.remove(file.path)
+        } else {
+            dipilih[file.path] = file
+        }
+        daftar.notifyDataSetChanged()
+        perbaruiBawah()
+    }
+
+    private fun perbaruiBawah() {
+        if (dipilih.isEmpty()) {
+            tvRingkas.text = "Belum ada yang dipilih"
+            btnKirim.text = "KIRIM"
+            btnKirim.isEnabled = false
+        } else {
+            val total = dipilih.values.sumOf { it.length() }
+            tvRingkas.text = "${dipilih.size} dipilih, total ${formatUkuran(total)}"
+            btnKirim.text = "KIRIM (${dipilih.size})"
+            btnKirim.isEnabled = true
+        }
+    }
+
+    private fun kirimPilihan() {
+        if (dipilih.isEmpty()) return
+        startActivity(Intent(this, KirimCepatActivity::class.java).apply {
+            putExtra(KirimCepatActivity.EXTRA_MODE, KirimCepatActivity.MODE_KIRIM)
+            putStringArrayListExtra(
+                KirimCepatActivity.EXTRA_JALUR,
+                ArrayList(dipilih.values.map { Uri.fromFile(it).toString() }),
+            )
+        })
+        finish()
+    }
+
+    private fun formatUkuran(b: Long): String = when {
+        b < 1024L -> "$b B"
+        b < 1024L * 1024 -> "%.1f KB".format(b / 1024.0)
+        b < 1024L * 1024 * 1024 -> "%.1f MB".format(b / 1048576.0)
+        else -> "%.2f GB".format(b / 1073741824.0)
+    }
+
+    // ---------- Tampilan ----------
+
+    private fun dp(n: Int): Int = (n * resources.displayMetrics.density).toInt()
+
+    private fun buatTampilan(): View {
+        val akar = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(0xFFFAFAFA.toInt())
+        }
+
+        akar.addView(TextView(this).apply {
+            text = "Pilih file"
+            textSize = 18f
+            setTextColor(0xFFFFFFFF.toInt())
+            setBackgroundColor(0xFF212121.toInt())
+            setPadding(dp(16), dp(14), dp(16), dp(14))
+        })
+
+        tvJalur = TextView(this).apply {
+            textSize = 12f
+            setTextColor(0xFF6B6B6B.toInt())
+            setPadding(dp(16), dp(10), dp(16), dp(6))
+        }
+        akar.addView(tvJalur)
+
+        panelIzin = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(8), dp(16), dp(12))
+            visibility = View.GONE
+            addView(TextView(this@PilihBerkasActivity).apply {
+                text = "Untuk melihat file di HP, RFile perlu izin akses semua file. Setelah diizinkan, kembali ke sini."
+                textSize = 13f
+                setTextColor(0xFF4A4F54.toInt())
+            })
+            addView(Button(this@PilihBerkasActivity).apply {
+                text = "Izinkan akses file"
+                setOnClickListener { mintaIzin() }
+            })
+        }
+        akar.addView(panelIzin)
+
+        list = ListView(this).apply {
+            choiceMode = ListView.CHOICE_MODE_NONE
+            divider = null
+        }
+        akar.addView(list, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+
+        val bawah = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setBackgroundColor(0xFFFFFFFF.toInt())
+            setPadding(dp(14), dp(10), dp(14), dp(10))
+        }
+        tvRingkas = TextView(this).apply {
+            textSize = 14f
+            setTextColor(0xFF212121.toInt())
+        }
+        bawah.addView(tvRingkas, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        btnKirim = Button(this).apply {
+            text = "KIRIM"
+            isAllCaps = true
+        }
+        bawah.addView(btnKirim)
+        akar.addView(bawah)
+
+        return akar
+    }
+
+    /** Satu baris daftar: kotak centang untuk berkas, panah untuk folder. */
+    private class Pegangan(ctx: Context) {
+        val baris = LinearLayout(ctx)
+        val cb = CheckBox(ctx)
+        val nama = TextView(ctx)
+        val ket = TextView(ctx)
+        val panah = TextView(ctx)
+
+        init {
+            val d = ctx.resources.displayMetrics.density
+            fun px(n: Int) = (n * d).toInt()
+            baris.orientation = LinearLayout.HORIZONTAL
+            baris.gravity = Gravity.CENTER_VERTICAL
+            baris.setPadding(px(12), px(10), px(12), px(10))
+            cb.isClickable = false
+            cb.isFocusable = false
+            baris.addView(cb)
+            val kolom = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
+            nama.textSize = 15f
+            nama.setTextColor(0xFF212121.toInt())
+            nama.maxLines = 1
+            nama.ellipsize = android.text.TextUtils.TruncateAt.MIDDLE
+            ket.textSize = 12f
+            ket.setTextColor(0xFF6B6B6B.toInt())
+            kolom.addView(nama)
+            kolom.addView(ket)
+            baris.addView(kolom, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginStart = px(8)
+            })
+            panah.text = "›"
+            panah.textSize = 20f
+            panah.setTextColor(0xFF9A9A9A.toInt())
+            baris.addView(panah)
+        }
+    }
+
+    private inner class Daftar : BaseAdapter() {
+        override fun getCount(): Int = entri.size
+        override fun getItem(posisi: Int): Any = entri[posisi]
+        override fun getItemId(posisi: Int): Long = posisi.toLong()
+
+        override fun getView(posisi: Int, convert: View?, parent: ViewGroup?): View {
+            val e = entri[posisi]
+            val p = (convert?.tag as? Pegangan) ?: Pegangan(this@PilihBerkasActivity).also { it.baris.tag = it }
+            p.nama.text = e.label
+            when {
+                e.lokasi -> {
+                    p.ket.text = "Lokasi penyimpanan"
+                    p.cb.visibility = View.INVISIBLE
+                    p.panah.visibility = View.VISIBLE
+                }
+                e.isDir -> {
+                    p.ket.text = "Folder"
+                    p.cb.visibility = View.INVISIBLE
+                    p.panah.visibility = View.VISIBLE
+                }
+                else -> {
+                    p.ket.text = formatUkuran(e.file.length())
+                    p.cb.visibility = View.VISIBLE
+                    p.cb.isChecked = dipilih.containsKey(e.file.path)
+                    p.panah.visibility = View.INVISIBLE
+                }
+            }
+            return p.baris
+        }
+    }
+}

@@ -119,11 +119,6 @@ class MainActivity : ComponentActivity() {
         if (uris.isNotEmpty()) tanyaSimpanTerima(uris)
     }
 
-    // Pemilih berkas untuk "Kirim file lain": satu atau lebih berkas apa saja dari HP
-    private val pilihUntukKirim = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
-        if (uris.isNotEmpty()) kirimFileLain(uris)
-    }
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
@@ -182,7 +177,9 @@ class MainActivity : ComponentActivity() {
         btnCadangkan.setOnClickListener { cadangkan() }
         btnKirimCepat.setOnClickListener { kirimCepat() }
         btnTerimaCepat.setOnClickListener { terimaCepat() }
-        btnKirimFile.setOnClickListener { pilihUntukKirim.launch(arrayOf("*/*")) }
+        btnKirimFile.setOnClickListener {
+            if (!sedangJalan) startActivity(Intent(this, PilihBerkasActivity::class.java))
+        }
         btnBagikan.setOnClickListener { kirimLewatAplikasiLain() }
         btnPilihBerkas.setOnClickListener { pilihBerkas.launch(arrayOf("*/*")) }
         btnDukung.setOnClickListener {
@@ -448,12 +445,6 @@ class MainActivity : ComponentActivity() {
             selesai(if (gagal.isEmpty()) ringkasan else ringkasan + "\nGagal:\n" + gagal.joinToString("\n"))
             bukaKirimCepat(siap.map { Uri.fromFile(it) })
         }
-    }
-
-    /** Kirim file lain: berkas apa saja dari HP langsung dikirim, tanpa disalin dulu. */
-    private fun kirimFileLain(uris: List<Uri>) {
-        if (sedangJalan) return
-        bukaKirimCepat(uris)
     }
 
     /** Membuka layar Kirim Cepat dengan daftar alamat berkas yang akan dikirim. */

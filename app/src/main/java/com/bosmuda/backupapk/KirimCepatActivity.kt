@@ -56,6 +56,8 @@ import java.net.ServerSocket
 import java.net.Socket
 import java.net.URL
 import java.util.Collections
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.UUID
 
 /**
@@ -689,16 +691,20 @@ class KirimCepatActivity : ComponentActivity() {
 
                 main.post { tampilStatus("Mengirim $nama...") }
                 var persenTerakhir = -1
-                bukaAliran(uri).use { masuk ->
+                bukaAliran(uri).use { sumber ->
                     if (mulaiPotongan > 0) {
-                        EnkripsiBerkas.lewati(masuk, mulaiPotongan * EnkripsiBerkas.UKURAN_POTONGAN)
+                        // Lewati dulu di sumber asli, sebelum pembaca latar belakang mulai membaca
+                        EnkripsiBerkas.lewati(sumber, mulaiPotongan * EnkripsiBerkas.UKURAN_POTONGAN)
                     }
-                    EnkripsiBerkas.enkripsiAliran(masuk, keluar, kunciSesi, nomor, mulaiPotongan) { dibaca ->
-                        if (ukuranAsli > 0) {
-                            val persen = (dibaca * 100 / ukuranAsli).toInt()
-                            if (persen != persenTerakhir) {
-                                persenTerakhir = persen
-                                main.post { tampilStatus("Mengirim $nama: $persen%") }
+                    // Pembacaan dari penyimpanan berjalan di thread sendiri, jadi enkripsi dan pengiriman tidak menunggu
+                    PembacaAsinkron(sumber, UKURAN_BLOK_TRANSFER, JUMLAH_BLOK_TRANSFER).use { masuk ->
+                        EnkripsiBerkas.enkripsiAliran(masuk, keluar, kunciSesi, nomor, mulaiPotongan) { dibaca ->
+                            if (ukuranAsli > 0) {
+                                val persen = (dibaca * 100 / ukuranAsli).toInt()
+                                if (persen != persenTerakhir) {
+                                    persenTerakhir = persen
+                                    main.post { tampilStatus("Mengirim $nama: $persen%") }
+                                }
                             }
                         }
                     }
@@ -802,23 +808,30 @@ class KirimCepatActivity : ComponentActivity() {
                 val baris = bacaTeksHttp("$alamat/list").lines().filter { it.isNotBlank() }
                 if (baris.isEmpty()) throw IllegalStateException("pengirim tidak punya berkas")
 
-                var sukses = 0
-                val gagal = mutableListOf<String>()
-                baris.forEachIndexed { i, b ->
+                // Beberapa berkas diunduh bersamaan. Pengirim sudah melayani tiap sambungan di thread sendiri.
+                val pool = Executors.newFixedThreadPool(JUMLAH_UNDUH_PARALEL)
+                val sukses = AtomicInteger(0)
+                val gagal = Collections.synchronizedList(mutableListOf<String>())
+                val tugas = baris.mapIndexedNotNull { i, b ->
                     val bagian = b.split("\t")
-                    val nomor = bagian[0].toIntOrNull() ?: return@forEachIndexed
+                    val nomor = bagian[0].toIntOrNull() ?: return@mapIndexedNotNull null
                     val nama = bagian.getOrElse(1) { "berkas_${i + 1}" }
                     val ukuran = bagian.getOrNull(2)?.toLongOrNull() ?: -1L
-                    try {
-                        unduhKeFolder(alamat, nomor, nama, ukuran, folder, kunci, "${i + 1}/${baris.size}")
-                        sukses++
-                    } catch (e: Exception) {
-                        gagal.add("$nama: ${e.message ?: e.javaClass.simpleName}")
-                    }
+                    pool.submit(Runnable {
+                        try {
+                            unduhKeFolder(alamat, nomor, nama, ukuran, folder, kunci, "${i + 1}/${baris.size}")
+                            sukses.incrementAndGet()
+                        } catch (e: Exception) {
+                            gagal.add("$nama: ${e.message ?: e.javaClass.simpleName}")
+                        }
+                    })
                 }
+                tugas.forEach { it.get() }
+                pool.shutdown()
                 main.post {
-                    berhasilTerima += sukses
-                    val ringkasan = "Selesai. Berhasil: $sukses dari ${baris.size} berkas."
+                    val jumlahSukses = sukses.get()
+                    berhasilTerima += jumlahSukses
+                    val ringkasan = "Selesai. Berhasil: $jumlahSukses dari ${baris.size} berkas."
                     tampilStatus(if (gagal.isEmpty()) ringkasan else ringkasan + "\nGagal:\n" + gagal.joinToString("\n"))
                 }
             } catch (e: Exception) {
@@ -892,9 +905,10 @@ class KirimCepatActivity : ComponentActivity() {
                     if (!lanjut) tersimpan = 0L
                     val mulai = tersimpan / EnkripsiBerkas.UKURAN_POTONGAN
 
-                    val keluar = contentResolver.openOutputStream(tujuan.uri, if (lanjut) "wa" else "wt")
+                    val keluarSistem = contentResolver.openOutputStream(tujuan.uri, if (lanjut) "wa" else "wt")
                         ?: throw IllegalStateException("tidak bisa menulis file")
-                    keluar.use { tulis ->
+                    // Penulisan ke penyimpanan (terutama kartu SD) berjalan di thread sendiri, jadi unduhan tidak menunggu
+                    PenulisAsinkron(keluarSistem, UKURAN_BLOK_TRANSFER, JUMLAH_BLOK_TRANSFER).use { tulis ->
                         koneksi.inputStream.use { masuk ->
                             EnkripsiBerkas.dekripsiAliran(masuk, tulis, kunci, nomor, mulai) { total ->
                                 tersimpan = total
@@ -996,6 +1010,10 @@ class KirimCepatActivity : ComponentActivity() {
 
     companion object {
         const val EXTRA_MODE = "mode"
+        // Blok 1 MB dan 3 blok per arah cukup untuk menyimpan transfer tetap jalan saat penyimpanan lambat
+        const val UKURAN_BLOK_TRANSFER = 1 shl 20
+        const val JUMLAH_BLOK_TRANSFER = 3
+        const val JUMLAH_UNDUH_PARALEL = 3
         const val EXTRA_JALUR = "jalur"
         const val EXTRA_FOLDER = "folder"
         const val MODE_KIRIM = "kirim"
