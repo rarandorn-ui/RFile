@@ -229,6 +229,23 @@ class MainActivity : ComponentActivity() {
     private fun folderAktif(): Uri? = if (rbSd.isChecked) folderSd else folderInternal
 
     /**
+     * Kalau folder memori internal belum dipilih, pakai Download/RFile otomatis supaya tidak bertanya berulang.
+     * Kartu SD tidak bisa otomatis, jadi tetap harus dipilih. Mengembalikan null kalau tidak bisa.
+     */
+    private fun folderCadanganOtomatis(): Uri? {
+        if (rbSd.isChecked) return null
+        if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.Q &&
+            checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED
+        ) return null
+        val uri = folderDownloadRFile()
+        folderInternal = uri
+        getSharedPreferences(PREF, MODE_PRIVATE).edit().putString(KUNCI_INTERNAL, uri.toString()).apply()
+        tampilkanFolder()
+        Toast.makeText(this, "Dipakai folder Download/RFile. Bisa diganti di Pengaturan.", Toast.LENGTH_LONG).show()
+        return uri
+    }
+
+    /**
      * Membuka pemilih folder sistem. Di sebagian STB/Android TV, pemilih ini tidak ada,
      * jadi tidak boleh membuat app tertutup: cukup beri tahu pengguna.
      */
@@ -416,7 +433,7 @@ class MainActivity : ComponentActivity() {
     private fun cadangkan() {
         if (sedangJalan) return
 
-        val uri = folderAktif()
+        val uri = folderAktif() ?: folderCadanganOtomatis()
         if (uri == null) {
             tanyaFolderTujuan { cadangkan() }
             return
