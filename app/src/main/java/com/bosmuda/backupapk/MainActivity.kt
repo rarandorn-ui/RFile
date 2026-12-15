@@ -10,6 +10,7 @@ import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.provider.DocumentsContract
 import android.provider.OpenableColumns
 import android.view.View
 import android.widget.ArrayAdapter
@@ -184,7 +185,7 @@ class MainActivity : ComponentActivity() {
         rgTujuan.setOnCheckedChangeListener { _, _ -> tampilkanFolder() }
         btnPilihFolder.setOnClickListener {
             sedangPilihSd = rbSd.isChecked
-            pilihFolder.launch(folderAktif())
+            pilihFolder.launch(folderAktif() ?: akarPenyimpananUntuk(rbSd.isChecked))
         }
         btnCadangkan.setOnClickListener { cadangkan() }
         btnKirimCepat.setOnClickListener { kirimCepat() }
@@ -227,6 +228,21 @@ class MainActivity : ComponentActivity() {
     /** Folder tujuan yang sedang dipilih di pilihan "Simpan ke". */
     private fun folderAktif(): Uri? = if (rbSd.isChecked) folderSd else folderInternal
 
+    /**
+     * Akar penyimpanan yang dibuka pertama kali di pemilih folder, sesuai pilihan Kartu SD atau Memori internal.
+     * Tanpa ini pemilih membuka lokasi terakhir yang dipakai sistem, sering kali LOST.DIR di kartu SD.
+     */
+    private fun akarPenyimpananUntuk(sd: Boolean): Uri? {
+        val penyedia = "com.android.externalstorage.documents"
+        if (!sd) return DocumentsContract.buildDocumentUri(penyedia, "primary:")
+        // Folder aplikasi di kartu SD berbentuk /storage/XXXX-XXXX/Android/..., dari situ diambil ID volumenya
+        val dirSd = getExternalFilesDirs(null).filterNotNull()
+            .firstOrNull { !it.absolutePath.startsWith("/storage/emulated") } ?: return null
+        val volume = dirSd.absolutePath.substringAfter("/storage/", "").substringBefore("/")
+        if (volume.isEmpty()) return null
+        return DocumentsContract.buildDocumentUri(penyedia, "$volume:")
+    }
+
     private fun namaTujuan(): String = if (rbSd.isChecked) "kartu SD" else "memori internal"
 
     /**
@@ -243,7 +259,7 @@ class MainActivity : ComponentActivity() {
             )
             .setPositiveButton("Pilih folder") { _, _ ->
                 sedangPilihSd = rbSd.isChecked
-                pilihFolder.launch(folderAktif())
+                pilihFolder.launch(folderAktif() ?: akarPenyimpananUntuk(rbSd.isChecked))
             }
             .setNegativeButton("Nanti") { _, _ -> lanjutSetelahFolder = null }
             .setOnCancelListener { lanjutSetelahFolder = null }
