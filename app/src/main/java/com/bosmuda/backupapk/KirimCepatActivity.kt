@@ -872,7 +872,7 @@ class KirimCepatActivity : ComponentActivity() {
         kunci: ByteArray,
         posisi: String,
     ) {
-        val root = DocumentFile.fromTreeUri(this, folder)
+        val root = dokumenTujuan(this, folder)
             ?: throw IllegalStateException("folder tujuan tidak bisa dibuka")
         val bersih = BerkasUtil.namaAman(nama)
         val tujuan = root.createFile(BerkasUtil.mimeDari(bersih), bersih)
@@ -998,7 +998,7 @@ class KirimCepatActivity : ComponentActivity() {
     }
 
     private fun tulisKeFolder(folder: Uri, nama: String, masuk: InputStream) {
-        val root = DocumentFile.fromTreeUri(this, folder)
+        val root = dokumenTujuan(this, folder)
             ?: throw IllegalStateException("folder tujuan tidak bisa dibuka")
         val bersih = BerkasUtil.namaAman(nama)
         val tujuan = root.createFile(BerkasUtil.mimeDari(bersih), bersih)

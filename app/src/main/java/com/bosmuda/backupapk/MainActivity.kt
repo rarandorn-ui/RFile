@@ -7,6 +7,7 @@ import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -183,7 +184,7 @@ class MainActivity : ComponentActivity() {
         rgTujuan.setOnCheckedChangeListener { _, _ -> tampilkanFolder() }
         btnPilihFolder.setOnClickListener {
             sedangPilihSd = rbSd.isChecked
-            pilihFolder.launch(folderAktif() ?: akarPenyimpananUntuk(rbSd.isChecked))
+            bukaPemilihFolder()
         }
         btnCadangkan.setOnClickListener { cadangkan() }
         btnKirimCepat.setOnClickListener { kirimCepat() }
@@ -227,6 +228,66 @@ class MainActivity : ComponentActivity() {
     private fun folderAktif(): Uri? = if (rbSd.isChecked) folderSd else folderInternal
 
     /**
+     * Membuka pemilih folder sistem. Di sebagian STB/Android TV, pemilih ini tidak ada,
+     * jadi tidak boleh membuat app tertutup: cukup beri tahu pengguna.
+     */
+    private fun bukaPemilihFolder() {
+        try {
+            pilihFolder.launch(folderAktif() ?: akarPenyimpananUntuk(rbSd.isChecked))
+        } catch (e: ActivityNotFoundException) {
+            tawarkanFolderDownload()
+        } catch (e: SecurityException) {
+            tawarkanFolderDownload()
+        }
+    }
+
+    // Dipakai kalau pemilih folder tidak ada: tawarkan Download/RFile sebagai gantinya
+    private fun tawarkanFolderDownload() {
+        if (sedangPilihSd) {
+            lanjutSetelahFolder = null
+            Toast.makeText(this, "Kartu SD tidak bisa dipilih di perangkat ini", Toast.LENGTH_LONG).show()
+            return
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Pemilih folder tidak ada")
+            .setMessage("Perangkat ini tidak punya pemilih folder. Berkas disimpan di Download/RFile di memori internal.")
+            .setPositiveButton("Pakai Download/RFile") { _, _ -> pakaiFolderDownload() }
+            .setNegativeButton("Batal") { _, _ -> lanjutSetelahFolder = null }
+            .setOnCancelListener { lanjutSetelahFolder = null }
+            .show()
+    }
+
+    // Di Android 10 ke bawah, menulis ke folder Download butuh izin penyimpanan biasa
+    private val izinTulis = registerForActivityResult(ActivityResultContracts.RequestPermission()) { diberi ->
+        if (diberi) {
+            simpanFolderDownload()
+        } else {
+            lanjutSetelahFolder = null
+            Toast.makeText(this, "Izin penyimpanan dibutuhkan untuk Download/RFile", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun pakaiFolderDownload() {
+        val perluIzin = Build.VERSION.SDK_INT <= Build.VERSION_CODES.Q &&
+            checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED
+        if (perluIzin) {
+            izinTulis.launch(android.Manifest.permission.WRITE_EXTERNAL_STORAGE)
+        } else {
+            simpanFolderDownload()
+        }
+    }
+
+    private fun simpanFolderDownload() {
+        val uri = folderDownloadRFile()
+        folderInternal = uri
+        getSharedPreferences(PREF, MODE_PRIVATE).edit().putString(KUNCI_INTERNAL, uri.toString()).apply()
+        tampilkanFolder()
+        val lanjut = lanjutSetelahFolder
+        lanjutSetelahFolder = null
+        lanjut?.invoke()
+    }
+
+    /**
      * Akar penyimpanan yang dibuka pertama kali di pemilih folder, sesuai pilihan Kartu SD atau Memori internal.
      * Tanpa ini pemilih membuka lokasi terakhir yang dipakai sistem, sering kali LOST.DIR di kartu SD.
      */
@@ -257,7 +318,7 @@ class MainActivity : ComponentActivity() {
             )
             .setPositiveButton("Pilih folder") { _, _ ->
                 sedangPilihSd = rbSd.isChecked
-                pilihFolder.launch(folderAktif() ?: akarPenyimpananUntuk(rbSd.isChecked))
+                bukaPemilihFolder()
             }
             .setNegativeButton("Nanti") { _, _ -> lanjutSetelahFolder = null }
             .setOnCancelListener { lanjutSetelahFolder = null }
@@ -274,7 +335,7 @@ class MainActivity : ComponentActivity() {
             }
         } else {
             val nama = try {
-                DocumentFile.fromTreeUri(this, uri)?.name
+                dokumenTujuan(this, uri)?.name
             } catch (e: Exception) {
                 null
             }
@@ -370,7 +431,7 @@ class MainActivity : ComponentActivity() {
 
         Thread {
             val root = try {
-                DocumentFile.fromTreeUri(this@MainActivity, uri)
+                dokumenTujuan(this@MainActivity, uri)
             } catch (e: Exception) {
                 null
             }
@@ -626,7 +687,7 @@ class MainActivity : ComponentActivity() {
 
         Thread {
             val root = try {
-                DocumentFile.fromTreeUri(this@MainActivity, uri)
+                dokumenTujuan(this@MainActivity, uri)
             } catch (e: Exception) {
                 null
             }
