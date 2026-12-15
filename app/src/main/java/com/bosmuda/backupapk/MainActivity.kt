@@ -238,11 +238,43 @@ class MainActivity : ComponentActivity() {
     private fun folderAktif(): Uri? = if (rbSd.isChecked) folderSd else folderInternal
 
     /**
+     * Kartu SD: membuat folder RFile sendiri di akar kartu SD. Butuh izin Akses ke semua file.
+     * Mengembalikan null kalau izin belum ada atau kartu SD tidak ditemukan.
+     */
+    private fun folderSdOtomatis(): Uri? {
+        if (!punyaAksesSemuaFile()) return null
+        val akar = akarKartuSd() ?: return null
+        val dir = File(akar, "RFile")
+        if (!dir.exists() && !dir.mkdirs()) return null
+        val uri = Uri.fromFile(dir)
+        folderSd = uri
+        getSharedPreferences(PREF, MODE_PRIVATE).edit().putString(KUNCI_SD, uri.toString()).apply()
+        tampilkanFolder()
+        Toast.makeText(this, "Dipakai folder RFile di kartu SD. Bisa diganti di Pengaturan.", Toast.LENGTH_LONG).show()
+        return uri
+    }
+
+    private fun punyaAksesSemuaFile(): Boolean =
+        if (Build.VERSION.SDK_INT >= 30) {
+            android.os.Environment.isExternalStorageManager()
+        } else {
+            checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
+        }
+
+    /** Akar kartu SD (bukan memori internal). Null kalau tidak ada kartu SD. */
+    private fun akarKartuSd(): File? {
+        val internal = android.os.Environment.getExternalStorageDirectory().canonicalPath
+        return getExternalFilesDirs(null).filterNotNull()
+            .map { File(it.absolutePath.substringBefore("/Android/")) }
+            .firstOrNull { it.isDirectory && it.canWrite() && it.canonicalPath != internal }
+    }
+
+    /**
      * Kalau folder memori internal belum dipilih, pakai Download/RFile otomatis supaya tidak bertanya berulang.
      * Kartu SD tidak bisa otomatis, jadi tetap harus dipilih. Mengembalikan null kalau tidak bisa.
      */
     private fun folderCadanganOtomatis(): Uri? {
-        if (rbSd.isChecked) return null
+        if (rbSd.isChecked) return folderSdOtomatis()
         if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.Q &&
             checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED
         ) return null
@@ -444,6 +476,21 @@ class MainActivity : ComponentActivity() {
 
         val uri = folderAktif() ?: folderCadanganOtomatis()
         if (uri == null) {
+            // Kartu SD: minta izin Akses ke semua file dulu, lalu pengguna menekan Cadangkan lagi
+            if (rbSd.isChecked && Build.VERSION.SDK_INT >= 30 && !punyaAksesSemuaFile()) {
+                Toast.makeText(this, "Izinkan Akses ke semua file untuk RFile, lalu tekan Cadangkan lagi.", Toast.LENGTH_LONG).show()
+                try {
+                    startActivity(
+                        Intent(
+                            android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                            Uri.parse("package:$packageName")
+                        )
+                    )
+                } catch (e: ActivityNotFoundException) {
+                    Toast.makeText(this, "Pengaturan izin tidak bisa dibuka di perangkat ini", Toast.LENGTH_LONG).show()
+                }
+                return
+            }
             tanyaFolderTujuan { cadangkan() }
             return
         }
