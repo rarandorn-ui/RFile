@@ -217,11 +217,24 @@ class KirimCepatActivity : ComponentActivity() {
         hentikanNsd()
         lepasKunciWifi()
         File(cacheDir, KIRIM_NEARBY_DIR).deleteRecursively()
+        if (layananSalinAktif) {
+            layananSalinAktif = false
+            SalinLayanan.berhenti(this)
+        }
         super.onDestroy()
     }
 
     private fun tampilStatus(teks: String) {
         tvStatus.text = teks
+        if (layananSalinAktif) SalinLayanan.perbarui(this, teks)
+    }
+
+    // Layanan latar depan dinyalakan saat transfer mulai, supaya tidak mati saat RFile ditinggal
+    private var layananSalinAktif = false
+
+    private fun mulaiLayananSalin(teks: String) {
+        layananSalinAktif = true
+        SalinLayanan.mulai(this, teks)
     }
 
     private fun namaSaya(): String = Build.MODEL.orEmpty().ifBlank { "HP Android" }
@@ -543,6 +556,7 @@ class KirimCepatActivity : ComponentActivity() {
      */
     private fun kirimSemua(endpointId: String) {
         val klien = connections ?: return
+        mulaiLayananSalin("Mengirim berkas...")
         Thread {
             for (uri in jalurKirim) {
                 val nama = namaBerkasUri(uri)
@@ -799,6 +813,7 @@ class KirimCepatActivity : ComponentActivity() {
         val alamat = "$base/${EnkripsiBerkas.tokenDariKode(kode)}"
         ambilKunciWifi()
         tampilStatus("Menghubungkan ke pengirim...")
+        mulaiLayananSalin("Menerima berkas...")
         Thread {
             try {
                 val salt = EnkripsiBerkas.teksKeSalt(bacaTeksHttp("$alamat/info"))

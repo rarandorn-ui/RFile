@@ -214,8 +214,17 @@ class MainActivity : ComponentActivity() {
         // Pertama kali dibuka: folder tujuan ditanyakan sekali. Setelah itu langsung dipakai.
         if (masuk.isEmpty() && folderAktif() == null) main.post { tanyaFolderTujuan() }
 
+        // Android 13 ke atas: izin notifikasi supaya notifikasi progres salin bisa tampil
+        if (Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            izinNotifikasi.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+        }
+
         muatDaftarAplikasi()
     }
+
+    private val izinNotifikasi = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
     /** Menampilkan satu halaman saja. Tombol halaman yang aktif dibuat lebih terang. */
     private fun tampilkanHalaman(nomor: Int) {

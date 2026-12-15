@@ -22,6 +22,8 @@
     <!-- Menjaga proses salin cadangan tetap jalan saat RFile ditinggal -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <!-- Android 13 ke atas: supaya notifikasi progres salin bisa tampil -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.CAMERA" />
 
     <!-- Pemilih berkas Kirim file lain: melihat semua file di HP (Android 11 ke atas, lewat izin khusus) -->
