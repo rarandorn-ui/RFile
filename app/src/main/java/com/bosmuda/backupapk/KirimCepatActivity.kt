@@ -505,7 +505,10 @@ class KirimCepatActivity : ComponentActivity() {
         override fun onPayloadTransferUpdate(endpointId: String, update: PayloadTransferUpdate) {
             if (update.totalBytes > 0 && update.status == PayloadTransferUpdate.Status.IN_PROGRESS) {
                 val persen = update.bytesTransferred * 100 / update.totalBytes
-                tampilStatus("Berkas sedang dipindahkan: $persen%")
+                tampilStatus(
+                    "Berkas sedang dipindahkan: ${formatUkuran(update.bytesTransferred)} / " +
+                        "${formatUkuran(update.totalBytes)} ($persen%)"
+                )
             }
             if (update.status != PayloadTransferUpdate.Status.IN_PROGRESS) {
                 // Salinan sementara di sisi pengirim dihapus setelah selesai atau gagal
@@ -717,7 +720,9 @@ class KirimCepatActivity : ComponentActivity() {
                                 val persen = (dibaca * 100 / ukuranAsli).toInt()
                                 if (persen != persenTerakhir) {
                                     persenTerakhir = persen
-                                    main.post { tampilStatus("Mengirim $nama: $persen%") }
+                                    val terkirim = formatUkuran(dibaca.toLong())
+                                    val totalTeks = formatUkuran(ukuranAsli.toLong())
+                                    main.post { tampilStatus("Mengirim $nama: $terkirim / $totalTeks ($persen%)") }
                                 }
                             }
                         }
@@ -931,7 +936,9 @@ class KirimCepatActivity : ComponentActivity() {
                                     val persen = (total * 100 / ukuran).toInt()
                                     if (persen != persenTerakhir) {
                                         persenTerakhir = persen
-                                        main.post { tampilStatus("Mengambil $nama ($posisi): $persen%") }
+                                        val terunduh = formatUkuran(total.toLong())
+                                        val totalTeks = formatUkuran(ukuran.toLong())
+                                        main.post { tampilStatus("Mengambil $nama ($posisi): $terunduh / $totalTeks ($persen%)") }
                                     }
                                 }
                             }
