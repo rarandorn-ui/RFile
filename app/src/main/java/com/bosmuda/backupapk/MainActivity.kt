@@ -30,8 +30,6 @@ import androidx.core.content.FileProvider
 import androidx.core.widget.doAfterTextChanged
 import androidx.documentfile.provider.DocumentFile
 import java.io.File
-import java.util.zip.ZipEntry
-import java.util.zip.ZipOutputStream
 
 class MainActivity : ComponentActivity() {
 
@@ -400,20 +398,23 @@ class MainActivity : ComponentActivity() {
                             out.use { keluar -> masuk.copyTo(keluar) }
                         }
                     } else {
-                        // Aplikasi terpisah (split): semua file APK digabung jadi satu file .apks
-                        val tujuanFile = root.createFile(
-                            "application/octet-stream",
-                            "$dasarNama.apks"
-                        ) ?: throw IllegalStateException("tidak bisa membuat file")
-                        val out = contentResolver.openOutputStream(tujuanFile.uri)
-                            ?: throw IllegalStateException("tidak bisa menulis file")
-                        ZipOutputStream(out).use { zip ->
-                            for (jalur in app.sumber) {
-                                val berkas = File(jalur)
-                                zip.putNextEntry(ZipEntry(berkas.name))
-                                berkas.inputStream().use { masuk -> masuk.copyTo(zip) }
-                                zip.closeEntry()
+                        // Aplikasi terpisah (split): digabung dulu jadi satu .apk di cache, lalu disalin ke folder tujuan
+                        val gabungan = GabungSplit.gabung(
+                            app.sumber.map { File(it) },
+                            File(File(cacheDir, "gabung").apply { mkdirs() }, "$dasarNama.apk")
+                        )
+                        try {
+                            val tujuanFile = root.createFile(
+                                "application/vnd.android.package-archive",
+                                "$dasarNama.apk"
+                            ) ?: throw IllegalStateException("tidak bisa membuat file")
+                            val out = contentResolver.openOutputStream(tujuanFile.uri)
+                                ?: throw IllegalStateException("tidak bisa menulis file")
+                            gabungan.inputStream().use { masuk ->
+                                out.use { keluar -> masuk.copyTo(keluar) }
                             }
+                        } finally {
+                            gabungan.delete()
                         }
                     }
                     berhasil++
@@ -432,7 +433,7 @@ class MainActivity : ComponentActivity() {
         }.start()
     }
 
-    /** Menyiapkan file APK yang dicentang di folder cache. Aplikasi terpisah digabung jadi .apks. */
+    /** Menyiapkan file APK yang dicentang di folder cache. Aplikasi terpisah digabung jadi satu .apk. */
     private fun siapkanBerkas(terpilih: List<AplikasiItem>, lanjut: (List<File>, List<String>) -> Unit) {
         kunciTombol(true)
 
@@ -452,16 +453,11 @@ class MainActivity : ComponentActivity() {
                     val berkas = if (app.sumber.size == 1) {
                         File(dir, "$dasarNama.apk").also { File(app.sumber[0]).copyTo(it, overwrite = true) }
                     } else {
-                        File(dir, "$dasarNama.apks").also { f ->
-                            ZipOutputStream(f.outputStream()).use { zip ->
-                                for (jalur in app.sumber) {
-                                    val isi = File(jalur)
-                                    zip.putNextEntry(ZipEntry(isi.name))
-                                    isi.inputStream().use { masuk -> masuk.copyTo(zip) }
-                                    zip.closeEntry()
-                                }
-                            }
-                        }
+                        // Split digabung jadi satu .apk supaya bisa langsung dipasang
+                        GabungSplit.gabung(
+                            app.sumber.map { File(it) },
+                            File(dir, "$dasarNama.apk")
+                        )
                     }
                     siap.add(berkas)
                 } catch (e: Exception) {
@@ -492,7 +488,7 @@ class MainActivity : ComponentActivity() {
             return
         }
 
-        // Aplikasi terpisah (split) harus digabung jadi .apks dulu, jadi bagian ini masih menunggu
+        // Aplikasi terpisah (split) digabung jadi satu .apk dulu sebelum dikirim
         siapkanBerkas(terpisah) { siap, gagal ->
             val semua = langsung + siap.map { Uri.fromFile(it) }
             if (semua.isEmpty()) {
