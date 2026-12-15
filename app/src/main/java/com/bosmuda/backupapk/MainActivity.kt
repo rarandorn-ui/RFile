@@ -431,6 +431,7 @@ class MainActivity : ComponentActivity() {
         val lokasi = namaTujuan()
 
         kunciTombol(true)
+        SalinLayanan.mulai(this, "Menyalin cadangan...")
 
         Thread {
             val root = try {
@@ -447,7 +448,11 @@ class MainActivity : ComponentActivity() {
             val gagal = mutableListOf<String>()
 
             terpilih.forEachIndexed { i, app ->
-                main.post { tvStatus.text = "Menyalin ${app.nama} (${i + 1}/${terpilih.size}) ke $lokasi..." }
+                val teksSalin = "Menyalin ${app.nama} (${i + 1}/${terpilih.size}) ke $lokasi..."
+                main.post {
+                    tvStatus.text = teksSalin
+                    SalinLayanan.perbarui(this@MainActivity, teksSalin)
+                }
                 try {
                     val dasarNama = namaBerkasAplikasi(app)
                     if (app.sumber.size == 1) {
@@ -746,6 +751,7 @@ class MainActivity : ComponentActivity() {
     private fun selesai(pesan: String) {
         kunciTombol(false)
         tvStatus.text = pesan
+        SalinLayanan.berhenti(this)
     }
 
     /** Membuang karakter yang tidak boleh ada di nama file atau folder. */
