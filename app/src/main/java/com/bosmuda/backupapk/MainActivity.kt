@@ -39,6 +39,7 @@ class MainActivity : ComponentActivity() {
         val nama: String,
         val paket: String,
         val sumber: List<String>,
+        val versi: String = "",
     )
 
     private val main = Handler(Looper.getMainLooper())
@@ -357,6 +358,8 @@ class MainActivity : ComponentActivity() {
                         nama = pm.getApplicationLabel(info).toString(),
                         paket = info.packageName,
                         sumber = sumber,
+                        versi = runCatching { pm.getPackageInfo(info.packageName, 0).versionName }
+                            .getOrNull().orEmpty(),
                     )
                 }
                 .sortedBy { it.nama.lowercase() }
@@ -446,7 +449,7 @@ class MainActivity : ComponentActivity() {
             terpilih.forEachIndexed { i, app ->
                 main.post { tvStatus.text = "Menyalin ${app.nama} (${i + 1}/${terpilih.size}) ke $lokasi..." }
                 try {
-                    val dasarNama = namaAman("${app.nama} (${app.paket})")
+                    val dasarNama = namaBerkasAplikasi(app)
                     if (app.sumber.size == 1) {
                         // Aplikasi biasa: satu file .apk, langsung bisa dipasang
                         val tujuanFile = root.createFile(
@@ -510,7 +513,7 @@ class MainActivity : ComponentActivity() {
             terpilih.forEachIndexed { i, app ->
                 main.post { tvStatus.text = "Menyiapkan ${app.nama} (${i + 1}/${terpilih.size})..." }
                 try {
-                    val dasarNama = namaAman("${app.nama} (${app.paket})")
+                    val dasarNama = namaBerkasAplikasi(app)
                     val berkas = if (app.sumber.size == 1) {
                         File(dir, "$dasarNama.apk").also { File(app.sumber[0]).copyTo(it, overwrite = true) }
                     } else {
@@ -748,6 +751,10 @@ class MainActivity : ComponentActivity() {
     /** Membuang karakter yang tidak boleh ada di nama file atau folder. */
     private fun namaAman(nama: String): String =
         nama.replace(Regex("[\\\\/:*?\"<>|]"), "_").take(120)
+
+    /** Nama berkas cadangan: "Nama Aplikasi 1.2.3". Kalau versi tidak terbaca, cukup nama aplikasi. */
+    private fun namaBerkasAplikasi(app: AplikasiItem): String =
+        namaAman(if (app.versi.isNotBlank()) "${app.nama} ${app.versi}" else app.nama)
 
     companion object {
         private const val PREF = "pengaturan"
