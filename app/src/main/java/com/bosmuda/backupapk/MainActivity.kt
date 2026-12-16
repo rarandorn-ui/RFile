@@ -2,7 +2,6 @@ package com.bosmuda.backupapk
 
 import android.app.AlertDialog
 import android.content.ActivityNotFoundException
-import android.content.ClipData
 import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
@@ -27,7 +26,6 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.core.content.FileProvider
 import androidx.core.widget.doAfterTextChanged
 import androidx.documentfile.provider.DocumentFile
 import java.io.File
@@ -60,11 +58,10 @@ class MainActivity : ComponentActivity() {
     private lateinit var listApp: ListView
     private lateinit var btnPilihFolder: Button
     private lateinit var btnCadangkan: Button
-    private lateinit var btnKirimCepat: Button
-    private lateinit var btnTerimaCepat: Button
-    private lateinit var btnKirimFile: Button
-    private lateinit var btnBagikan: Button
-    private lateinit var btnPilihBerkas: Button
+    private lateinit var btnKirimCepat: View
+    private lateinit var btnTerimaCepat: View
+    private lateinit var btnPilihBerkas: View
+    private lateinit var btnPasangApk: View
     private lateinit var btnDukung: Button
     private lateinit var adapterList: BaseAdapter
 
@@ -154,9 +151,8 @@ class MainActivity : ComponentActivity() {
         btnCadangkan = findViewById(R.id.btnCadangkan)
         btnKirimCepat = findViewById(R.id.btnKirimCepat)
         btnTerimaCepat = findViewById(R.id.btnTerimaCepat)
-        btnKirimFile = findViewById(R.id.btnKirimFile)
-        btnBagikan = findViewById(R.id.btnBagikan)
         btnPilihBerkas = findViewById(R.id.btnPilihBerkas)
+        btnPasangApk = findViewById(R.id.btnPasangApk)
         btnDukung = findViewById(R.id.btnDukung)
 
         navAplikasi.setOnClickListener { tampilkanHalaman(0) }
@@ -188,13 +184,10 @@ class MainActivity : ComponentActivity() {
             bukaPemilihFolder()
         }
         btnCadangkan.setOnClickListener { cadangkan() }
-        btnKirimCepat.setOnClickListener { kirimCepat() }
+        btnKirimCepat.setOnClickListener { pilihYangDikirim() }
         btnTerimaCepat.setOnClickListener { terimaCepat() }
-        btnKirimFile.setOnClickListener {
-            if (!sedangJalan) startActivity(Intent(this, PilihBerkasActivity::class.java))
-        }
         // Pasang APK langsung lewat pemasang Android, tanpa file manager. Alasan gagal ditampilkan apa adanya.
-        findViewById<Button>(R.id.btnPasangApk).setOnClickListener {
+        btnPasangApk.setOnClickListener {
             if (!sedangJalan) {
                 startActivity(
                     Intent(this, PilihBerkasActivity::class.java)
@@ -202,7 +195,6 @@ class MainActivity : ComponentActivity() {
                 )
             }
         }
-        btnBagikan.setOnClickListener { kirimLewatAplikasiLain() }
         btnPilihBerkas.setOnClickListener { pilihBerkas.launch(arrayOf("*/*")) }
         btnDukung.setOnClickListener {
             try {
@@ -620,6 +612,26 @@ class MainActivity : ComponentActivity() {
         }.start()
     }
 
+    /** Satu tombol Kirim Cepat: pilih dulu mau mengirim aplikasi yang dicentang atau file lain. */
+    private fun pilihYangDikirim() {
+        if (sedangJalan) return
+        val pilihan = arrayOf(
+            "Aplikasi yang dicentang (${dicentang.size})",
+            "File lain (foto, video, musik, dokumen)",
+        )
+        AlertDialog.Builder(this)
+            .setTitle("Kirim apa?")
+            .setItems(pilihan) { _, urutan ->
+                if (urutan == 0) {
+                    kirimCepat()
+                } else {
+                    startActivity(Intent(this, PilihBerkasActivity::class.java))
+                }
+            }
+            .setNegativeButton("Batal", null)
+            .show()
+    }
+
     /** Kirim Cepat: buka layar pengirim, lalu HP penerima terlihat di sekitar atau lewat QR code. */
     private fun kirimCepat() {
         if (sedangJalan) return
@@ -674,49 +686,6 @@ class MainActivity : ComponentActivity() {
             putExtra(KirimCepatActivity.EXTRA_MODE, KirimCepatActivity.MODE_TERIMA)
             putExtra(KirimCepatActivity.EXTRA_FOLDER, folder.toString())
         })
-    }
-
-    /** Cadangan: lewat menu Bagikan Android (Bluetooth, WhatsApp, dan lainnya). */
-    private fun kirimLewatAplikasiLain() {
-        if (sedangJalan) return
-
-        val terpilih = daftar.filter { it.paket in dicentang }
-        if (terpilih.isEmpty()) {
-            Toast.makeText(this, "Centang aplikasi yang mau dikirim di halaman Aplikasi", Toast.LENGTH_SHORT).show()
-            return
-        }
-
-        siapkanBerkas(terpilih) { siap, gagal ->
-            if (siap.isEmpty()) {
-                selesai("Tidak ada berkas yang bisa disiapkan.\n" + gagal.joinToString("\n"))
-                return@siapkanBerkas
-            }
-            val uris = siap.map { FileProvider.getUriForFile(this, "$packageName.fileprovider", it) }
-            selesai("Siap dikirim: ${uris.size} berkas. Pilih aplikasi tujuan di menu yang muncul.")
-            bukaMenuKirim(uris)
-        }
-    }
-
-    /** Membuka menu Bagikan Android. */
-    private fun bukaMenuKirim(berkas: List<Uri>) {
-        val kirim = Intent(if (berkas.size == 1) Intent.ACTION_SEND else Intent.ACTION_SEND_MULTIPLE).apply {
-            type = "*/*"
-            if (berkas.size == 1) {
-                putExtra(Intent.EXTRA_STREAM, berkas[0])
-            } else {
-                putParcelableArrayListExtra(Intent.EXTRA_STREAM, ArrayList(berkas))
-            }
-            // ClipData membuat izin baca ikut diteruskan ke aplikasi tujuan
-            clipData = ClipData.newRawUri("Berkas", berkas[0]).also { klip ->
-                berkas.drop(1).forEach { klip.addItem(ClipData.Item(it)) }
-            }
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        }
-        try {
-            startActivity(Intent.createChooser(kirim, "Kirim lewat"))
-        } catch (e: ActivityNotFoundException) {
-            Toast.makeText(this, "Tidak ada aplikasi untuk mengirim berkas", Toast.LENGTH_SHORT).show()
-        }
     }
 
     /** Berkas yang masuk dari menu Bagikan aplikasi lain. */
@@ -820,11 +789,11 @@ class MainActivity : ComponentActivity() {
     private fun kunciTombol(kunci: Boolean) {
         sedangJalan = kunci
         btnCadangkan.isEnabled = !kunci
-        btnKirimCepat.isEnabled = !kunci
-        btnTerimaCepat.isEnabled = !kunci
-        btnKirimFile.isEnabled = !kunci
-        btnBagikan.isEnabled = !kunci
-        btnPilihBerkas.isEnabled = !kunci
+        // Baris menu bukan Button, jadi diredupkan sendiri saat terkunci
+        for (baris in listOf(btnKirimCepat, btnTerimaCepat, btnPilihBerkas, btnPasangApk)) {
+            baris.isEnabled = !kunci
+            baris.alpha = if (kunci) 0.4f else 1f
+        }
         btnPilihFolder.isEnabled = !kunci
         rbInternal.isEnabled = !kunci
         rbSd.isEnabled = !kunci
