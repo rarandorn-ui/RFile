@@ -263,6 +263,9 @@ class KirimCepatActivity : ComponentActivity() {
         }
         if (Build.VERSION.SDK_INT >= 33) {
             izin.add("android.permission.NEARBY_WIFI_DEVICES")
+            // Android 13 ke atas: sebagian HP tetap menolak (kode 8034) kalau lokasi kasar belum diizinkan.
+            // Hanya lokasi kasar yang diminta, jadi tidak ada pilihan Tepat/Perkiraan yang bisa membuat izin kurang.
+            izin.add(Manifest.permission.ACCESS_COARSE_LOCATION)
         } else {
             // Android 12 ke bawah: Nearby mengecek lokasi kasar dan lokasi tepat sekaligus.
             // Kalau lokasi kasar tidak ikut diminta, Play Services menolak dengan kode 8034.
@@ -449,6 +452,8 @@ class KirimCepatActivity : ComponentActivity() {
             adapterPerangkat.addAll(serverNsd.map { it.serviceName })
         }
         adapterPerangkat.notifyDataSetChanged()
+        // Daftar kosong disembunyikan supaya QR code dan tombol Tutup naik, tidak terdorong ke bawah
+        listPerangkat.visibility = if (adapterPerangkat.count == 0) View.GONE else View.VISIBLE
     }
 
     // ---------- Jalur jaringan sekitar (Nearby) ----------
@@ -536,7 +541,17 @@ class KirimCepatActivity : ComponentActivity() {
             },
             DiscoveryOptions.Builder().setStrategy(Strategy.P2P_POINT_TO_POINT).build()
         ).addOnFailureListener { e ->
-            tampilStatus("Gagal mencari HP di sekitar: ${e.message}")
+            tampilStatus("Gagal mencari HP di sekitar: ${jelaskanGalatNearby(e)}")
+        }
+    }
+
+    /** Kode 8034 artinya izin lokasi belum diberikan. Dijelaskan dengan bahasa biasa, kode aslinya tetap ditampilkan. */
+    private fun jelaskanGalatNearby(e: Exception): String {
+        val pesan = e.message.orEmpty()
+        return if (pesan.contains("MISSING_PERMISSION")) {
+            "izin belum lengkap. Buka Pengaturan > Aplikasi > RFile > Izin, izinkan Lokasi, lalu buka lagi layar ini. Kalau masih gagal, QR code dan kode pasangan tetap bisa dipakai. ($pesan)"
+        } else {
+            pesan
         }
     }
 
@@ -549,7 +564,7 @@ class KirimCepatActivity : ComponentActivity() {
             AdvertisingOptions.Builder().setStrategy(Strategy.P2P_POINT_TO_POINT).build()
         ).addOnFailureListener { e ->
             // Nearby tidak jalan di HP tanpa Google Play Services. Jalur Wi-Fi tetap bisa dipakai.
-            tampilStatus("Penerimaan lewat jaringan sekitar tidak jalan: ${e.message}")
+            tampilStatus("Penerimaan lewat jaringan sekitar tidak jalan: ${jelaskanGalatNearby(e)}")
         }
     }
 
