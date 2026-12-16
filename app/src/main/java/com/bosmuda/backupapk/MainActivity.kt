@@ -193,6 +193,15 @@ class MainActivity : ComponentActivity() {
         btnKirimFile.setOnClickListener {
             if (!sedangJalan) startActivity(Intent(this, PilihBerkasActivity::class.java))
         }
+        // Pasang APK langsung lewat pemasang Android, tanpa file manager. Alasan gagal ditampilkan apa adanya.
+        findViewById<Button>(R.id.btnPasangApk).setOnClickListener {
+            if (!sedangJalan) {
+                startActivity(
+                    Intent(this, PilihBerkasActivity::class.java)
+                        .putExtra(PilihBerkasActivity.EXTRA_PASANG, true)
+                )
+            }
+        }
         btnBagikan.setOnClickListener { kirimLewatAplikasiLain() }
         btnPilihBerkas.setOnClickListener { pilihBerkas.launch(arrayOf("*/*")) }
         btnDukung.setOnClickListener {

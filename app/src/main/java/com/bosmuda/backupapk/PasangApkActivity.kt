@@ -1,0 +1,251 @@
+package com.bosmuda.backupapk
+
+import android.app.PendingIntent
+import android.content.ActivityNotFoundException
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.PackageInstaller
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.provider.Settings
+import android.view.View
+import android.view.ViewGroup
+import android.widget.Button
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import androidx.activity.ComponentActivity
+import java.io.File
+
+/**
+ * Memasang file .apk langsung lewat pemasang bawaan Android, tanpa lewat file manager.
+ * Hasilnya ditulis apa adanya, termasuk pesan alasan dari sistem kalau pemasangan gagal.
+ */
+class PasangApkActivity : ComponentActivity() {
+
+    private lateinit var tvLog: TextView
+    private lateinit var scroll: ScrollView
+    private lateinit var panelIzin: LinearLayout
+    private val main = Handler(Looper.getMainLooper())
+
+    private var antrean: List<File> = emptyList()
+    private var posisi = 0
+    private var sudahMulai = false
+
+    @Volatile
+    private var sesiAktif = -1
+
+    private val penerima = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            val sesi = intent.getIntExtra(PackageInstaller.EXTRA_SESSION_ID, -2)
+            if (sesi != sesiAktif) return
+            val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)
+            val pesan = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE).orEmpty()
+            when (status) {
+                PackageInstaller.STATUS_PENDING_USER_ACTION -> {
+                    @Suppress("DEPRECATION")
+                    val konfirmasi = intent.getParcelableExtra<Intent>(Intent.EXTRA_INTENT)
+                    if (konfirmasi == null) {
+                        catat("  GAGAL: sistem tidak menampilkan layar konfirmasi pemasangan.")
+                        berikutnya()
+                    } else {
+                        try {
+                            startActivity(konfirmasi)
+                        } catch (e: Exception) {
+                            catat("  GAGAL membuka layar konfirmasi: ${e.javaClass.simpleName}: ${e.message}")
+                            berikutnya()
+                        }
+                    }
+                }
+                PackageInstaller.STATUS_SUCCESS -> {
+                    catat("  BERHASIL terpasang.")
+                    berikutnya()
+                }
+                else -> {
+                    catat("  GAGAL: ${jelaskanStatus(status)}")
+                    if (pesan.isNotBlank()) catat("  Pesan dari sistem: $pesan")
+                    berikutnya()
+                }
+            }
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContentView(buatTampilan())
+        antrean = intent.getStringArrayListExtra(EXTRA_BERKAS).orEmpty().map { File(it) }
+
+        val saring = IntentFilter(AKSI_HASIL)
+        if (Build.VERSION.SDK_INT >= 33) {
+            registerReceiver(penerima, saring, Context.RECEIVER_NOT_EXPORTED)
+        } else {
+            registerReceiver(penerima, saring)
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        periksaIzin()
+    }
+
+    override fun onDestroy() {
+        try {
+            unregisterReceiver(penerima)
+        } catch (e: IllegalArgumentException) {
+            // Sudah tidak terdaftar
+        }
+        super.onDestroy()
+    }
+
+    // ---------- Izin pasang aplikasi ----------
+
+    private fun periksaIzin() {
+        if (packageManager.canRequestPackageInstalls()) {
+            panelIzin.visibility = View.GONE
+            if (!sudahMulai) {
+                sudahMulai = true
+                catat("Memasang ${antrean.size} berkas lewat pemasang Android...")
+                berikutnya()
+            }
+        } else {
+            panelIzin.visibility = View.VISIBLE
+        }
+    }
+
+    private fun bukaIzin() {
+        try {
+            startActivity(
+                Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName"))
+            )
+        } catch (e: ActivityNotFoundException) {
+            catat("Halaman izin pasang aplikasi tidak bisa dibuka di HP ini.")
+        }
+    }
+
+    // ---------- Pemasangan ----------
+
+    private fun berikutnya() {
+        if (posisi >= antrean.size) {
+            catat("\nSelesai.")
+            return
+        }
+        val berkas = antrean[posisi]
+        posisi++
+        catat("\n$posisi/${antrean.size}  ${berkas.name}")
+        pasang(berkas)
+    }
+
+    private fun pasang(berkas: File) {
+        if (!berkas.isFile || !berkas.name.endsWith(".apk", ignoreCase = true)) {
+            catat("  Dilewati: bukan file .apk")
+            main.post { berikutnya() }
+            return
+        }
+        Thread {
+            try {
+                val pemasang = packageManager.packageInstaller
+                val param = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
+                param.setSize(berkas.length())
+                val id = pemasang.createSession(param)
+                sesiAktif = id
+                pemasang.openSession(id).use { sesi ->
+                    berkas.inputStream().use { masuk ->
+                        sesi.openWrite("base.apk", 0, berkas.length()).use { keluar ->
+                            masuk.copyTo(keluar)
+                            sesi.fsync(keluar)
+                        }
+                    }
+                    val hasil = Intent(AKSI_HASIL).setPackage(packageName)
+                    var bendera = PendingIntent.FLAG_UPDATE_CURRENT
+                    if (Build.VERSION.SDK_INT >= 31) bendera = bendera or PendingIntent.FLAG_MUTABLE
+                    val tunda = PendingIntent.getBroadcast(this, id, hasil, bendera)
+                    sesi.commit(tunda.intentSender)
+                }
+                catat("  Dikirim ke pemasang Android, menunggu hasil...")
+            } catch (e: Exception) {
+                catat("  GAGAL menyiapkan pemasangan: ${e.javaClass.simpleName}: ${e.message}")
+                main.post { berikutnya() }
+            }
+        }.start()
+    }
+
+    private fun jelaskanStatus(kode: Int): String = when (kode) {
+        PackageInstaller.STATUS_FAILURE_ABORTED -> "dibatalkan"
+        PackageInstaller.STATUS_FAILURE_BLOCKED -> "diblokir oleh HP (kebijakan atau pengaturan keamanan)"
+        PackageInstaller.STATUS_FAILURE_CONFLICT -> "bertentangan dengan aplikasi yang sudah terpasang (biasanya tanda tangan berbeda)"
+        PackageInstaller.STATUS_FAILURE_INCOMPATIBLE -> "tidak cocok dengan HP ini (versi Android atau jenis CPU)"
+        PackageInstaller.STATUS_FAILURE_INVALID -> "file APK tidak valid"
+        PackageInstaller.STATUS_FAILURE_STORAGE -> "ruang penyimpanan tidak cukup"
+        8 -> "waktu habis"
+        else -> "gagal (kode $kode)"
+    }
+
+    private fun catat(teks: String) {
+        runOnUiThread {
+            tvLog.append(teks + "\n")
+            scroll.post { scroll.fullScroll(View.FOCUS_DOWN) }
+        }
+    }
+
+    // ---------- Tampilan ----------
+
+    private fun dp(n: Int): Int = (n * resources.displayMetrics.density).toInt()
+
+    private fun buatTampilan(): View {
+        val akar = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(0xFFFAFAFA.toInt())
+        }
+
+        akar.addView(TextView(this).apply {
+            text = "Pasang APK"
+            textSize = 18f
+            setTextColor(0xFFFFFFFF.toInt())
+            setBackgroundColor(0xFF212121.toInt())
+            setPadding(dp(16), dp(14), dp(16), dp(14))
+        })
+
+        panelIzin = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(8), dp(16), dp(12))
+            visibility = View.GONE
+            addView(TextView(this@PasangApkActivity).apply {
+                text = "Android meminta izin dulu supaya RFile boleh memasang aplikasi. Setelah diizinkan, kembali ke sini."
+                textSize = 13f
+                setTextColor(0xFF4A4F54.toInt())
+            })
+            addView(Button(this@PasangApkActivity).apply {
+                text = "Izinkan pasang dari RFile"
+                setOnClickListener { bukaIzin() }
+            })
+        }
+        akar.addView(panelIzin)
+
+        scroll = ScrollView(this)
+        tvLog = TextView(this).apply {
+            textSize = 14f
+            setTextColor(0xFF212121.toInt())
+            setPadding(dp(16), dp(10), dp(16), dp(10))
+            setTextIsSelectable(true)
+        }
+        scroll.addView(tvLog)
+        akar.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+
+        akar.addView(Button(this).apply {
+            text = "TUTUP"
+            setOnClickListener { finish() }
+        })
+
+        return akar
+    }
+
+    companion object {
+        const val EXTRA_BERKAS = "berkas"
+        const val AKSI_HASIL = "com.bosmuda.backupapk.PASANG_HASIL"
+    }
+}

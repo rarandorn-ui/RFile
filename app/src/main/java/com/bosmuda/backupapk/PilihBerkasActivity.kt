@@ -48,16 +48,24 @@ class PilihBerkasActivity : ComponentActivity() {
     private val dipilih = linkedMapOf<String, File>()
     private var sudahMuat = false
 
+    // True kalau layar ini dibuka dari "Pasang APK": hanya APK yang ditampilkan, dan tombolnya PASANG
+    private var modePasang = false
+
     private val daftar = Daftar()
 
     private val izinBaca = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
         perbaruiIzin()
     }
 
+    companion object {
+        const val EXTRA_PASANG = "pasang"
+    }
+
     private class Entri(val file: File, val label: String, val isDir: Boolean, val lokasi: Boolean)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        modePasang = intent.getBooleanExtra(EXTRA_PASANG, false)
         setContentView(buatTampilan())
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
@@ -152,6 +160,7 @@ class PilihBerkasActivity : ComponentActivity() {
             } else {
                 tvJalur.text = f.absolutePath
                 isi.filter { !it.name.startsWith(".") }
+                    .filter { !modePasang || it.isDirectory || it.name.endsWith(".apk", ignoreCase = true) }
                     .sortedWith(compareBy<File>({ !it.isDirectory }, { it.name.lowercase() }))
                     .forEach { entri.add(Entri(it, it.name, it.isDirectory, false)) }
             }
@@ -187,18 +196,28 @@ class PilihBerkasActivity : ComponentActivity() {
     private fun perbaruiBawah() {
         if (dipilih.isEmpty()) {
             tvRingkas.text = "Belum ada yang dipilih"
-            btnKirim.text = "KIRIM"
+            btnKirim.text = if (modePasang) "PASANG" else "KIRIM"
             btnKirim.isEnabled = false
         } else {
             val total = dipilih.values.sumOf { it.length() }
             tvRingkas.text = "${dipilih.size} dipilih, total ${formatUkuran(total)}"
-            btnKirim.text = "KIRIM (${dipilih.size})"
+            btnKirim.text = (if (modePasang) "PASANG" else "KIRIM") + " (${dipilih.size})"
             btnKirim.isEnabled = true
         }
     }
 
     private fun kirimPilihan() {
         if (dipilih.isEmpty()) return
+        if (modePasang) {
+            startActivity(Intent(this, PasangApkActivity::class.java).apply {
+                putStringArrayListExtra(
+                    PasangApkActivity.EXTRA_BERKAS,
+                    ArrayList(dipilih.values.map { it.absolutePath }),
+                )
+            })
+            finish()
+            return
+        }
         startActivity(Intent(this, KirimCepatActivity::class.java).apply {
             putExtra(KirimCepatActivity.EXTRA_MODE, KirimCepatActivity.MODE_KIRIM)
             putStringArrayListExtra(
@@ -227,7 +246,7 @@ class PilihBerkasActivity : ComponentActivity() {
         }
 
         akar.addView(TextView(this).apply {
-            text = "Pilih file"
+            text = if (modePasang) "Pilih APK untuk dipasang" else "Pilih file"
             textSize = 18f
             setTextColor(0xFFFFFFFF.toInt())
             setBackgroundColor(0xFF212121.toInt())

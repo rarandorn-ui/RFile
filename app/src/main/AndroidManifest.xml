@@ -29,6 +29,8 @@
 
     <!-- Pemilih berkas Kirim file lain: melihat semua file di HP (Android 11 ke atas, lewat izin khusus) -->
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
+    <!-- Untuk fitur Pasang APK di dalam RFile -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
 
     <!-- Android 10 ke bawah: menyimpan ke folder Download/RFile kalau pemilih folder tidak ada -->
@@ -86,6 +88,11 @@
             android:name=".KirimCepatActivity"
             android:exported="false"
             android:label="Kirim Cepat" />
+
+        <activity
+            android:name=".PasangApkActivity"
+            android:exported="false"
+            android:label="Pasang APK" />
 
         <!-- Untuk membagikan file ke aplikasi lain dengan aman -->
         <provider
