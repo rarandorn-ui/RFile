@@ -1,13 +1,15 @@
 package com.bosmuda.backupapk
 
+import android.content.Context
 import com.reandroid.apkeditor.merge.Merger
 import com.reandroid.apkeditor.merge.MergerOptions
 import java.io.File
 
 /**
  * Menggabung aplikasi terpisah (split APK) jadi satu file .apk memakai APKEditor
- * (REAndroid, Apache-2.0). Opsi -clean-meta sengaja TIDAK dipakai, karena itu
- * menghapus tanda tangan v2 dan hasilnya tidak bisa dipasang.
+ * (REAndroid, Apache-2.0). Opsi -clean-meta tetap TIDAK dipakai. Hasilnya lalu
+ * ditandatangani ulang dengan kunci RFile (lihat Penandatangan), karena tanda tangan
+ * dari APK dasar tidak cocok lagi setelah digabung.
  */
 object GabungSplit {
 
@@ -15,7 +17,7 @@ object GabungSplit {
      * Mengembalikan [tujuan] yang sudah berisi .apk gabungan.
      * Melempar exception kalau penggabungan gagal.
      */
-    fun gabung(sumber: List<File>, tujuan: File): File {
+    fun gabung(context: Context, sumber: List<File>, tujuan: File): File {
         if (sumber.isEmpty()) throw IllegalArgumentException("tidak ada file APK")
         val induk = tujuan.absoluteFile.parentFile
             ?: throw IllegalStateException("folder tujuan tidak valid")
@@ -41,7 +43,7 @@ object GabungSplit {
             if (!tujuan.isFile || tujuan.length() == 0L) {
                 throw IllegalStateException("aplikasi ini tidak bisa digabung")
             }
-            return tujuan
+            return Penandatangan.tandatanganiGabungan(context, tujuan)
         } finally {
             dirSementara.deleteRecursively()
         }

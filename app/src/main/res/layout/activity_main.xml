@@ -315,6 +315,17 @@
             android:orientation="vertical"
             android:visibility="gone">
 
+            <!-- Digulung supaya semua setelan tetap terjangkau di layar pendek (mis. TV box mendatar) -->
+            <ScrollView
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical">
+
             <TextView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -364,6 +375,37 @@
             <TextView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:layout_marginTop="20dp"
+                android:text="Nama HP ini (tampil di HP lain saat Kirim Cepat):"
+                android:textSize="16sp" />
+
+            <EditText
+                android:id="@+id/etNamaHp"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:imeOptions="actionDone"
+                android:importantForAutofill="no"
+                android:inputType="textCapWords"
+                android:maxLength="30"
+                android:singleLine="true" />
+
+            <CheckBox
+                android:id="@+id/cbSambungLangsung"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:text="Sambung langsung tanpa ketik kode" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="Kalau aktif, pengirim ikut menyiarkan kode pasangan di Wi-Fi, jadi penerima tinggal memilih nama HP. Orang lain di Wi-Fi yang sama juga bisa ikut membaca kodenya, jadi matikan kalau memakai Wi-Fi umum. Nama baru dipakai saat layar Kirim Cepat dibuka lagi."
+                android:textSize="13sp" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
                 android:layout_marginTop="24dp"
                 android:text="Kalau aplikasi ini membantu, kamu bisa mendukung pengembangannya lewat Saweria."
                 android:textSize="14sp" />
@@ -374,6 +416,9 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="4dp"
                 android:text="Dukung developer" />
+
+            </LinearLayout>
+            </ScrollView>
 
         </LinearLayout>
 

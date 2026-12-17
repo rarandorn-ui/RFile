@@ -57,8 +57,13 @@ class PilihBerkasActivity : ComponentActivity() {
         perbaruiIzin()
     }
 
+    // True kalau dibuka dari tab File di Pilih File: hasilnya dikembalikan, tidak langsung dikirim
+    private var modeKembali = false
+
     companion object {
         const val EXTRA_PASANG = "pasang"
+        const val EXTRA_KEMBALI = "kembali"
+        const val EXTRA_HASIL = "hasil"
     }
 
     private class Entri(val file: File, val label: String, val isDir: Boolean, val lokasi: Boolean)
@@ -66,6 +71,7 @@ class PilihBerkasActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         modePasang = intent.getBooleanExtra(EXTRA_PASANG, false)
+        modeKembali = intent.getBooleanExtra(EXTRA_KEMBALI, false)
         setContentView(buatTampilan())
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
@@ -196,18 +202,33 @@ class PilihBerkasActivity : ComponentActivity() {
     private fun perbaruiBawah() {
         if (dipilih.isEmpty()) {
             tvRingkas.text = "Belum ada yang dipilih"
-            btnKirim.text = if (modePasang) "PASANG" else "KIRIM"
+            btnKirim.text = labelTombol()
             btnKirim.isEnabled = false
         } else {
             val total = dipilih.values.sumOf { it.length() }
             tvRingkas.text = "${dipilih.size} dipilih, total ${formatUkuran(total)}"
-            btnKirim.text = (if (modePasang) "PASANG" else "KIRIM") + " (${dipilih.size})"
+            btnKirim.text = labelTombol() + " (${dipilih.size})"
             btnKirim.isEnabled = true
         }
     }
 
+    private fun labelTombol(): String = when {
+        modePasang -> "PASANG"
+        modeKembali -> "PILIH"
+        else -> "KIRIM"
+    }
+
     private fun kirimPilihan() {
         if (dipilih.isEmpty()) return
+        if (modeKembali) {
+            // Dari tab File di Pilih File: kembalikan daftar path, lalu layar pemanggil yang mengirim
+            setResult(
+                RESULT_OK,
+                Intent().putStringArrayListExtra(EXTRA_HASIL, ArrayList(dipilih.values.map { it.absolutePath }))
+            )
+            finish()
+            return
+        }
         if (modePasang) {
             startActivity(Intent(this, PasangApkActivity::class.java).apply {
                 putStringArrayListExtra(

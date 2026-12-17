@@ -31,6 +31,15 @@
             android:layout_marginTop="12dp"
             android:textSize="16sp" />
 
+        <!-- Daftar berkas yang sedang diterima, satu baris tiap berkas dengan batang kemajuan -->
+        <LinearLayout
+            android:id="@+id/daftarBerkas"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:orientation="vertical"
+            android:visibility="gone" />
+
         <ListView
             android:id="@+id/listPerangkat"
             android:layout_width="match_parent"

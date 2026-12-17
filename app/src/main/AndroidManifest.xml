@@ -85,6 +85,12 @@
             android:foregroundServiceType="dataSync" />
 
         <activity
+            android:name=".PilihKirimActivity"
+            android:exported="false"
+            android:label="Pilih File"
+            android:theme="@android:style/Theme.Material.Light.NoActionBar" />
+
+        <activity
             android:name=".KirimCepatActivity"
             android:exported="false"
             android:label="Kirim Cepat" />

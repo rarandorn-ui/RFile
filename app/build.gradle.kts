@@ -44,5 +44,5 @@ dependencies {
     implementation("com.journeyapps:zxing-android-embedded:4.3.0")
     implementation("com.google.zxing:core:3.5.3")
     // Gabung aplikasi terpisah (split) jadi satu .apk: APKEditor (REAndroid, Apache-2.0)
-    implementation(files("libs/ARSCLib.jar", "libs/JCommand.jar"))
+    implementation(files("libs/ARSCLib.jar", "libs/JCommand.jar", "libs/apksig.jar"))
 }

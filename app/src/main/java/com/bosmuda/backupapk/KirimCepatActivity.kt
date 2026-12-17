@@ -1,5 +1,6 @@
 package com.bosmuda.backupapk
 
+import android.content.SharedPreferences
 import android.Manifest
 import android.app.AlertDialog
 import android.content.Context
@@ -16,12 +17,15 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.OpenableColumns
 import android.view.View
+import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.EditText
 import android.widget.ImageView
+import android.widget.LinearLayout
 import android.widget.ListView
+import android.widget.ProgressBar
 import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
@@ -79,6 +83,9 @@ class KirimCepatActivity : ComponentActivity() {
     private lateinit var adapterPerangkat: ArrayAdapter<String>
     private lateinit var ivQr: ImageView
     private lateinit var tvAlamat: TextView
+    private lateinit var daftarBerkas: LinearLayout
+    // Baris daftar berkas yang sedang diterima, menurut nomor berkas. Hanya disentuh dari thread utama.
+    private val barisBerkas = HashMap<Int, BarisBerkas>()
     private lateinit var btnScan: Button
     private lateinit var btnTutup: Button
 
@@ -110,6 +117,17 @@ class KirimCepatActivity : ComponentActivity() {
     // Penemuan di Wi-Fi (NSD). Tidak perlu Google Play Services.
     private var nsdManager: NsdManager? = null
     private var pendaftaranNsd: NsdManager.RegistrationListener? = null
+    // Port server HTTP, dipakai saat layanan NSD perlu didaftar ulang
+    private var portHttp = -1
+    // Iklan Nearby sedang aktif, supaya bisa dimulai ulang saat nama berubah
+    private var iklanNearbyAktif = false
+
+    // Nama dan pengaturan sambung langsung yang diubah di Pengaturan langsung dipakai di layar ini
+    private val pantauPengaturan = SharedPreferences.OnSharedPreferenceChangeListener { _, kunci ->
+        if (kunci == PengaturanKirim.KUNCI_NAMA || kunci == PengaturanKirim.KUNCI_LANGSUNG) {
+            main.post { segarkanNamaLangsung() }
+        }
+    }
     private var pencarianNsd: NsdManager.DiscoveryListener? = null
     private val serverNsd = mutableListOf<NsdServiceInfo>()
 
@@ -148,6 +166,7 @@ class KirimCepatActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_kirim_cepat)
+        PengaturanKirim.pantau(this, pantauPengaturan)
 
         // Layar tetap menyala selama halaman ini terbuka, supaya transfer besar tidak terhenti
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -158,6 +177,7 @@ class KirimCepatActivity : ComponentActivity() {
         listPerangkat = findViewById(R.id.listPerangkat)
         ivQr = findViewById(R.id.ivQr)
         tvAlamat = findViewById(R.id.tvAlamat)
+        daftarBerkas = findViewById(R.id.daftarBerkas)
         btnScan = findViewById(R.id.btnScan)
         btnTutup = findViewById(R.id.btnTutup)
 
@@ -206,6 +226,7 @@ class KirimCepatActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        PengaturanKirim.lepasPantau(this, pantauPengaturan)
         connections?.stopAdvertising()
         connections?.stopDiscovery()
         connections?.stopAllEndpoints()
@@ -237,7 +258,8 @@ class KirimCepatActivity : ComponentActivity() {
         SalinLayanan.mulai(this, teks)
     }
 
-    private fun namaSaya(): String = Build.MODEL.orEmpty().ifBlank { "HP Android" }
+    /** Nama HP ini di mata HP lain. Bisa diganti di Pengaturan, kalau kosong dipakai tipe HP. */
+    private fun namaSaya(): String = PengaturanKirim.namaHp(this)
 
     /** Nama layanan yang didaftarkan di Wi-Fi. Dipakai juga untuk mengenali diri sendiri saat mencari. */
     private fun namaServiceSaya(): String = "RFile ${namaSaya()}".take(40)
@@ -326,6 +348,11 @@ class KirimCepatActivity : ComponentActivity() {
             serviceName = namaServiceSaya()
             serviceType = SERVICE_NSD
             setPort(port)
+            // Sambung langsung: kode pasangan ikut disiarkan supaya penerima tidak perlu mengetik.
+            // Orang lain di Wi-Fi yang sama juga bisa membacanya; matikan di Pengaturan untuk Wi-Fi umum.
+            if (PengaturanKirim.sambungLangsung(this@KirimCepatActivity)) {
+                setAttribute(ATRIBUT_KODE, kodeSesi)
+            }
         }
         val pendaftar = object : NsdManager.RegistrationListener {
             override fun onServiceRegistered(serviceInfo: NsdServiceInfo) {}
@@ -405,7 +432,19 @@ class KirimCepatActivity : ComponentActivity() {
                 val host = serviceInfo.host?.hostAddress
                 val port = serviceInfo.port
                 val nama = serviceInfo.serviceName
-                main.post { tanyaKodePasangan(host, port, nama) }
+                val kodeLangsung = try {
+                    serviceInfo.attributes?.get(ATRIBUT_KODE)?.let { String(it, Charsets.UTF_8) }.orEmpty()
+                } catch (e: Exception) {
+                    ""
+                }
+                main.post {
+                    if (host != null && kodeLangsung.isNotBlank()) {
+                        tampilStatus("Menyambung ke $nama...")
+                        ambilBerkas("http://$host:$port", kodeLangsung)
+                    } else {
+                        tanyaKodePasangan(host, port, nama)
+                    }
+                }
             }
         })
     }
@@ -426,6 +465,25 @@ class KirimCepatActivity : ComponentActivity() {
             .setPositiveButton("Sambung") { _, _ -> ambilBerkas("http://$host:$port", isian.text.toString()) }
             .setNegativeButton("Batal", null)
             .show()
+    }
+
+    /** Nama baru langsung terlihat: NSD dan iklan Nearby didaftar ulang dengan nama dan pengaturan terbaru. */
+    private fun segarkanNamaLangsung() {
+        val klien = nsdManager
+        val lama = pendaftaranNsd
+        if (klien != null && lama != null) {
+            try {
+                klien.unregisterService(lama)
+            } catch (e: Exception) {
+                // Sudah tidak terdaftar, lanjut daftar ulang
+            }
+            pendaftaranNsd = null
+            if (portHttp > 0) daftarkanNsd(portHttp)
+        }
+        if (iklanNearbyAktif && connections != null) {
+            connections?.stopAdvertising()
+            mulaiAdvertising()
+        }
     }
 
     private fun hentikanNsd() {
@@ -557,6 +615,7 @@ class KirimCepatActivity : ComponentActivity() {
 
     private fun mulaiAdvertising() {
         val klien = connections ?: return
+        iklanNearbyAktif = true
         klien.startAdvertising(
             namaSaya(),
             SERVICE_ID,
@@ -621,6 +680,7 @@ class KirimCepatActivity : ComponentActivity() {
             val ss = ServerSocket(0)
             serverHttp = ss
             val port = ss.localPort
+            portHttp = port
             Thread {
                 while (!ss.isClosed) {
                     val klien = try {
@@ -847,17 +907,23 @@ class KirimCepatActivity : ComponentActivity() {
                 val pool = Executors.newFixedThreadPool(JUMLAH_UNDUH_PARALEL)
                 val sukses = AtomicInteger(0)
                 val gagal = Collections.synchronizedList(mutableListOf<String>())
-                val tugas = baris.mapIndexedNotNull { i, b ->
+                // Semua berkas ditampilkan dulu sebagai daftar, supaya kelihatan mana yang menunggu, berjalan, dan selesai
+                val daftar = baris.mapIndexedNotNull { i, b ->
                     val bagian = b.split("\t")
                     val nomor = bagian[0].toIntOrNull() ?: return@mapIndexedNotNull null
-                    val nama = bagian.getOrElse(1) { "berkas_${i + 1}" }
-                    val ukuran = bagian.getOrNull(2)?.toLongOrNull() ?: -1L
+                    Triple(nomor, bagian.getOrElse(1) { "berkas_${i + 1}" }, bagian.getOrNull(2)?.toLongOrNull() ?: -1L)
+                }
+                main.post { siapkanDaftarBerkas(daftar) }
+                val tugas = daftar.mapIndexed { i, (nomor, nama, ukuran) ->
                     pool.submit(Runnable {
                         try {
-                            unduhKeFolder(alamat, nomor, nama, ukuran, folder, kunci, "${i + 1}/${baris.size}")
+                            unduhKeFolder(alamat, nomor, nama, ukuran, folder, kunci, "${i + 1}/${daftar.size}")
                             sukses.incrementAndGet()
+                            ubahBaris(nomor, STATUS_SELESAI, if (ukuran > 0) "Selesai (${formatUkuran(ukuran)})" else "Selesai", 100)
                         } catch (e: Exception) {
-                            gagal.add("$nama: ${e.message ?: e.javaClass.simpleName}")
+                            val alasan = e.message ?: e.javaClass.simpleName
+                            gagal.add("$nama: $alasan")
+                            ubahBaris(nomor, STATUS_GAGAL, "Gagal: $alasan")
                         }
                     })
                 }
@@ -910,9 +976,10 @@ class KirimCepatActivity : ComponentActivity() {
         val root = dokumenTujuan(this, folder)
             ?: throw IllegalStateException("folder tujuan tidak bisa dibuka")
         val bersih = BerkasUtil.namaAman(nama)
-        val tujuan = root.createFile(BerkasUtil.mimeDari(bersih), bersih)
+        val tujuan = BerkasUtil.buatBerkas(root, bersih)
             ?: throw IllegalStateException("tidak bisa membuat file")
 
+        ubahBaris(nomor, STATUS_JALAN, "Mengunduh...", 0)
         var tersimpan = 0L          // byte asli yang sudah tertulis dengan benar
         var persenTerakhir = -1
         var percobaan = 0
@@ -953,8 +1020,10 @@ class KirimCepatActivity : ComponentActivity() {
                                         persenTerakhir = persen
                                         val terunduh = formatUkuran(total.toLong())
                                         val totalTeks = formatUkuran(ukuran.toLong())
-                                        main.post { tampilStatus("Mengambil $nama ($posisi): $terunduh / $totalTeks ($persen%)") }
+                                        ubahBaris(nomor, STATUS_JALAN, "$persen% ($terunduh / $totalTeks)", persen)
                                     }
+                                } else {
+                                    ubahBaris(nomor, STATUS_JALAN, "Mengunduh... ${formatUkuran(total.toLong())}")
                                 }
                             }
                         }
@@ -968,10 +1037,96 @@ class KirimCepatActivity : ComponentActivity() {
                     tujuan.delete()
                     throw IllegalStateException("${e.message ?: e.javaClass.simpleName} (sudah dicoba $percobaan kali)")
                 }
-                main.post { tampilStatus("Koneksi putus. Mencoba lanjut ($percobaan dari $MAKS_PERCOBAAN) untuk $nama...") }
+                ubahBaris(nomor, STATUS_JALAN, "Koneksi putus. Mencoba lanjut ($percobaan dari $MAKS_PERCOBAAN)...")
                 Thread.sleep(2_000)
             }
         }
+    }
+
+    // ---------- Daftar berkas yang sedang diterima ----------
+
+    private class BarisBerkas(
+        val ukuran: Long,
+        val tvNama: TextView,
+        val tvKet: TextView,
+        val bar: ProgressBar,
+        var status: Int,
+    )
+
+    /** Membuat satu baris untuk tiap berkas yang akan diterima. Hanya dipanggil dari thread utama. */
+    private fun siapkanDaftarBerkas(daftar: List<Triple<Int, String, Long>>) {
+        daftarBerkas.removeAllViews()
+        barisBerkas.clear()
+        val dp = resources.displayMetrics.density
+        for ((nomor, nama, ukuran) in daftar) {
+            val tvNama = TextView(this).apply {
+                textSize = 15f
+                text = nama
+            }
+            val tvKet = TextView(this).apply {
+                textSize = 13f
+                text = if (ukuran > 0) "Menunggu (${formatUkuran(ukuran)})" else "Menunggu"
+            }
+            val bar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+                max = 100
+                progress = 0
+            }
+            val baris = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(0, (6 * dp).toInt(), 0, (6 * dp).toInt())
+                addView(tvNama)
+                addView(tvKet)
+                addView(bar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (8 * dp).toInt()))
+            }
+            daftarBerkas.addView(
+                baris,
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            )
+            barisBerkas[nomor] = BarisBerkas(ukuran, tvNama, tvKet, bar, STATUS_MENUNGGU)
+        }
+        daftarBerkas.visibility = View.VISIBLE
+        perbaruiRingkasanTerima()
+    }
+
+    /** Mengubah keterangan dan batang kemajuan satu berkas. Aman dipanggil dari thread mana pun. */
+    private fun ubahBaris(nomor: Int, status: Int, keterangan: String, persen: Int = -1) {
+        main.post {
+            val b = barisBerkas[nomor] ?: return@post
+            val berubah = b.status != status
+            b.status = status
+            b.tvKet.text = keterangan
+            when (status) {
+                STATUS_SELESAI -> {
+                    b.bar.isIndeterminate = false
+                    b.bar.progress = 100
+                    b.tvNama.setTextColor(Color.parseColor("#2E7D32"))
+                }
+                STATUS_GAGAL -> {
+                    b.bar.isIndeterminate = false
+                    b.tvNama.setTextColor(Color.parseColor("#C62828"))
+                }
+                else -> if (persen >= 0) {
+                    b.bar.isIndeterminate = false
+                    b.bar.progress = persen
+                } else if (b.ukuran <= 0) {
+                    b.bar.isIndeterminate = true
+                }
+            }
+            if (berubah) perbaruiRingkasanTerima()
+        }
+    }
+
+    /** Satu baris status di atas daftar: berapa berkas yang selesai, berjalan, menunggu, dan gagal. */
+    private fun perbaruiRingkasanTerima() {
+        val semua = barisBerkas.values
+        val selesai = semua.count { it.status == STATUS_SELESAI }
+        val jalan = semua.count { it.status == STATUS_JALAN }
+        val gagal = semua.count { it.status == STATUS_GAGAL }
+        val tunggu = semua.size - selesai - jalan - gagal
+        tampilStatus(
+            "Menerima ${semua.size} berkas: $selesai selesai, $jalan berjalan, $tunggu menunggu" +
+                if (gagal > 0) ", $gagal gagal" else ""
+        )
     }
 
     // ---------- Membaca berkas dari alamat (file:// atau content://) ----------
@@ -1038,7 +1193,7 @@ class KirimCepatActivity : ComponentActivity() {
         val root = dokumenTujuan(this, folder)
             ?: throw IllegalStateException("folder tujuan tidak bisa dibuka")
         val bersih = BerkasUtil.namaAman(nama)
-        val tujuan = root.createFile(BerkasUtil.mimeDari(bersih), bersih)
+        val tujuan = BerkasUtil.buatBerkas(root, bersih)
             ?: throw IllegalStateException("tidak bisa membuat file")
         val keluar = contentResolver.openOutputStream(tujuan.uri)
             ?: throw IllegalStateException("tidak bisa menulis file")
@@ -1058,6 +1213,13 @@ class KirimCepatActivity : ComponentActivity() {
 
         private const val SERVICE_ID = "com.bosmuda.backupapk.kirimcepat"
         private const val SERVICE_NSD = "_bakp._tcp."
+        /** Nama atribut NSD yang membawa kode pasangan saat sambung langsung aktif. */
+        private const val ATRIBUT_KODE = "k"
+
+        private const val STATUS_MENUNGGU = 0
+        private const val STATUS_JALAN = 1
+        private const val STATUS_SELESAI = 2
+        private const val STATUS_GAGAL = 3
         private const val KIRIM_NEARBY_DIR = "kirim-nearby"
         private const val MAKS_PERCOBAAN = 5
     }

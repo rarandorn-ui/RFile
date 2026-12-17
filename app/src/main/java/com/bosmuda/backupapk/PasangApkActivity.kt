@@ -69,6 +69,7 @@ class PasangApkActivity : ComponentActivity() {
                 else -> {
                     catat("  GAGAL: ${jelaskanStatus(status)}")
                     if (pesan.isNotBlank()) catat("  Pesan dari sistem: $pesan")
+                    petunjukDariPesan(pesan)?.let { catat("  Artinya: $it") }
                     berikutnya()
                 }
             }
@@ -148,14 +149,17 @@ class PasangApkActivity : ComponentActivity() {
         }
         Thread {
             try {
+                // APK gabungan dari versi lama bisa punya tanda tangan rusak: diperbaiki dulu, di salinan sementara
+                val (siap, diperbaiki) = Penandatangan.siapkanUntukPasang(this, berkas)
+                if (diperbaiki) catat("  Tanda tangan APK gabungan diperbaiki (ditandatangani ulang dengan kunci RFile)")
                 val pemasang = packageManager.packageInstaller
                 val param = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
-                param.setSize(berkas.length())
+                param.setSize(siap.length())
                 val id = pemasang.createSession(param)
                 sesiAktif = id
                 pemasang.openSession(id).use { sesi ->
-                    berkas.inputStream().use { masuk ->
-                        sesi.openWrite("base.apk", 0, berkas.length()).use { keluar ->
+                    siap.inputStream().use { masuk ->
+                        sesi.openWrite("base.apk", 0, siap.length()).use { keluar ->
                             masuk.copyTo(keluar)
                             sesi.fsync(keluar)
                         }
@@ -172,6 +176,20 @@ class PasangApkActivity : ComponentActivity() {
                 main.post { berikutnya() }
             }
         }.start()
+    }
+
+    /** Pesan sistem yang sering muncul, diterjemahkan jadi kalimat biasa. */
+    private fun petunjukDariPesan(pesan: String): String? = when {
+        pesan.contains("digest of contents did not verify", ignoreCase = true) ->
+            "tanda tangan di file ini tidak cocok dengan isinya. Isi file berubah setelah ditandatangani " +
+                "(misalnya hasil gabungan split), jadi Android menolaknya."
+        pesan.contains("UPDATE_INCOMPATIBLE", ignoreCase = true) ->
+            "aplikasinya sudah terpasang dengan tanda tangan berbeda. Hapus dulu yang lama, tapi data aplikasinya ikut hilang."
+        pesan.contains("VERSION_DOWNGRADE", ignoreCase = true) ->
+            "versi di file ini lebih lama dari yang sudah terpasang."
+        pesan.contains("NO_MATCHING_ABIS", ignoreCase = true) ->
+            "aplikasi ini tidak punya versi untuk jenis CPU HP ini."
+        else -> null
     }
 
     private fun jelaskanStatus(kode: Int): String = when (kode) {

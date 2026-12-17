@@ -15,6 +15,7 @@ import android.provider.OpenableColumns
 import android.view.View
 import android.widget.ArrayAdapter
 import android.widget.Button
+import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ListView
@@ -63,6 +64,8 @@ class MainActivity : ComponentActivity() {
     private lateinit var btnPilihBerkas: View
     private lateinit var btnPasangApk: View
     private lateinit var btnDukung: Button
+    private lateinit var etNamaHp: EditText
+    private lateinit var cbSambungLangsung: CheckBox
     private lateinit var adapterList: BaseAdapter
 
     // Semua aplikasi, dan hasil pencarian yang sedang ditampilkan
@@ -154,6 +157,15 @@ class MainActivity : ComponentActivity() {
         btnPilihBerkas = findViewById(R.id.btnPilihBerkas)
         btnPasangApk = findViewById(R.id.btnPasangApk)
         btnDukung = findViewById(R.id.btnDukung)
+        etNamaHp = findViewById(R.id.etNamaHp)
+        cbSambungLangsung = findViewById(R.id.cbSambungLangsung)
+
+        // Pengaturan Kirim Cepat: nama HP dan sambung langsung. Disimpan setiap kali berubah.
+        etNamaHp.hint = android.os.Build.MODEL.orEmpty().ifBlank { "HP Android" }
+        etNamaHp.setText(PengaturanKirim.namaTersimpan(this))
+        etNamaHp.doAfterTextChanged { PengaturanKirim.simpanNama(this, it?.toString().orEmpty()) }
+        cbSambungLangsung.isChecked = PengaturanKirim.sambungLangsung(this)
+        cbSambungLangsung.setOnCheckedChangeListener { _, aktif -> PengaturanKirim.aturSambungLangsung(this, aktif) }
 
         navAplikasi.setOnClickListener { tampilkanHalaman(0) }
         navKirim.setOnClickListener { tampilkanHalaman(1) }
@@ -184,7 +196,7 @@ class MainActivity : ComponentActivity() {
             bukaPemilihFolder()
         }
         btnCadangkan.setOnClickListener { cadangkan() }
-        btnKirimCepat.setOnClickListener { pilihYangDikirim() }
+        btnKirimCepat.setOnClickListener { bukaPilihKirim() }
         btnTerimaCepat.setOnClickListener { terimaCepat() }
         // Pasang APK langsung lewat pemasang Android, tanpa file manager. Alasan gagal ditampilkan apa adanya.
         btnPasangApk.setOnClickListener {
@@ -207,7 +219,7 @@ class MainActivity : ComponentActivity() {
         // Kalau aplikasi ini dibuka lewat menu Bagikan dari aplikasi lain, langsung tawarkan simpan
         val masuk = ambilBerkasDariIntent()
         if (masuk.isNotEmpty()) {
-            main.post { tanyaSimpanTerima(masuk) }
+            main.post { bukaPilihKirim(masuk) }
         } else if (intent?.action == Intent.ACTION_SEND || intent?.action == Intent.ACTION_SEND_MULTIPLE) {
             Toast.makeText(this, "Yang dibagikan itu teks. Hanya berkas yang bisa disimpan", Toast.LENGTH_LONG).show()
         }
@@ -531,10 +543,7 @@ class MainActivity : ComponentActivity() {
                     val dasarNama = namaBerkasAplikasi(app)
                     if (app.sumber.size == 1) {
                         // Aplikasi biasa: satu file .apk, langsung bisa dipasang
-                        val tujuanFile = root.createFile(
-                            "application/vnd.android.package-archive",
-                            "$dasarNama.apk"
-                        ) ?: throw IllegalStateException("tidak bisa membuat file")
+                        val tujuanFile = BerkasUtil.buatBerkas(root, "$dasarNama.apk") ?: throw IllegalStateException("tidak bisa membuat file")
                         val out = contentResolver.openOutputStream(tujuanFile.uri)
                             ?: throw IllegalStateException("tidak bisa menulis file")
                         File(app.sumber[0]).inputStream().use { masuk ->
@@ -543,14 +552,12 @@ class MainActivity : ComponentActivity() {
                     } else {
                         // Aplikasi terpisah (split): digabung dulu jadi satu .apk di cache, lalu disalin ke folder tujuan
                         val gabungan = GabungSplit.gabung(
+                            this@MainActivity,
                             app.sumber.map { File(it) },
                             File(File(cacheDir, "gabung").apply { mkdirs() }, "$dasarNama.apk")
                         )
                         try {
-                            val tujuanFile = root.createFile(
-                                "application/vnd.android.package-archive",
-                                "$dasarNama.apk"
-                            ) ?: throw IllegalStateException("tidak bisa membuat file")
+                            val tujuanFile = BerkasUtil.buatBerkas(root, "$dasarNama.apk") ?: throw IllegalStateException("tidak bisa membuat file")
                             val out = contentResolver.openOutputStream(tujuanFile.uri)
                                 ?: throw IllegalStateException("tidak bisa menulis file")
                             gabungan.inputStream().use { masuk ->
@@ -576,99 +583,13 @@ class MainActivity : ComponentActivity() {
         }.start()
     }
 
-    /** Menyiapkan file APK yang dicentang di folder cache. Aplikasi terpisah digabung jadi satu .apk. */
-    private fun siapkanBerkas(terpilih: List<AplikasiItem>, lanjut: (List<File>, List<String>) -> Unit) {
-        kunciTombol(true)
-
-        Thread {
-            // Folder sementara dikosongkan dulu supaya file lama tidak ikut terkirim
-            val dir = File(cacheDir, KIRIM_DIR)
-            dir.deleteRecursively()
-            dir.mkdirs()
-
-            val siap = mutableListOf<File>()
-            val gagal = mutableListOf<String>()
-
-            terpilih.forEachIndexed { i, app ->
-                main.post { tvStatus.text = "Menyiapkan ${app.nama} (${i + 1}/${terpilih.size})..." }
-                try {
-                    val dasarNama = namaBerkasAplikasi(app)
-                    val berkas = if (app.sumber.size == 1) {
-                        File(dir, "$dasarNama.apk").also { File(app.sumber[0]).copyTo(it, overwrite = true) }
-                    } else {
-                        // Split digabung jadi satu .apk supaya bisa langsung dipasang
-                        GabungSplit.gabung(
-                            app.sumber.map { File(it) },
-                            File(dir, "$dasarNama.apk")
-                        )
-                    }
-                    siap.add(berkas)
-                } catch (e: Exception) {
-                    gagal.add("${app.nama}: ${e.message ?: e.javaClass.simpleName}")
-                }
-            }
-
-            main.post { lanjut(siap, gagal) }
-        }.start()
-    }
-
-    /** Satu tombol Kirim Cepat: pilih dulu mau mengirim aplikasi yang dicentang atau file lain. */
-    private fun pilihYangDikirim() {
+    /** Tombol Kirim Cepat dan berkas yang dibagikan dari aplikasi lain: buka layar Pilih File. */
+    private fun bukaPilihKirim(awal: List<Uri> = emptyList()) {
         if (sedangJalan) return
-        val pilihan = arrayOf(
-            "Aplikasi yang dicentang (${dicentang.size})",
-            "File lain (foto, video, musik, dokumen)",
-        )
-        AlertDialog.Builder(this)
-            .setTitle("Kirim apa?")
-            .setItems(pilihan) { _, urutan ->
-                if (urutan == 0) {
-                    kirimCepat()
-                } else {
-                    startActivity(Intent(this, PilihBerkasActivity::class.java))
-                }
+        startActivity(Intent(this, PilihKirimActivity::class.java).apply {
+            if (awal.isNotEmpty()) {
+                putStringArrayListExtra(PilihKirimActivity.EXTRA_AWAL, ArrayList(awal.map { it.toString() }))
             }
-            .setNegativeButton("Batal", null)
-            .show()
-    }
-
-    /** Kirim Cepat: buka layar pengirim, lalu HP penerima terlihat di sekitar atau lewat QR code. */
-    private fun kirimCepat() {
-        if (sedangJalan) return
-
-        val terpilih = daftar.filter { it.paket in dicentang }
-        if (terpilih.isEmpty()) {
-            Toast.makeText(this, "Centang aplikasi yang mau dikirim di halaman Aplikasi", Toast.LENGTH_SHORT).show()
-            return
-        }
-
-        // APK biasa langsung dikirim dari lokasi aslinya, tanpa disalin dulu
-        val (biasa, terpisah) = terpilih.partition { it.sumber.size == 1 }
-        val langsung = biasa.map { Uri.fromFile(File(it.sumber[0])) }
-        if (terpisah.isEmpty()) {
-            selesai("Siap dikirim: ${langsung.size} berkas.")
-            bukaKirimCepat(langsung)
-            return
-        }
-
-        // Aplikasi terpisah (split) digabung jadi satu .apk dulu sebelum dikirim
-        siapkanBerkas(terpisah) { siap, gagal ->
-            val semua = langsung + siap.map { Uri.fromFile(it) }
-            if (semua.isEmpty()) {
-                selesai("Tidak ada berkas yang bisa disiapkan.\n" + gagal.joinToString("\n"))
-                return@siapkanBerkas
-            }
-            val ringkasan = "Siap dikirim: ${semua.size} berkas."
-            selesai(if (gagal.isEmpty()) ringkasan else ringkasan + "\nGagal:\n" + gagal.joinToString("\n"))
-            bukaKirimCepat(semua)
-        }
-    }
-
-    /** Membuka layar Kirim Cepat dengan daftar alamat berkas yang akan dikirim. */
-    private fun bukaKirimCepat(berkas: List<Uri>) {
-        startActivity(Intent(this, KirimCepatActivity::class.java).apply {
-            putExtra(KirimCepatActivity.EXTRA_MODE, KirimCepatActivity.MODE_KIRIM)
-            putStringArrayListExtra(KirimCepatActivity.EXTRA_JALUR, ArrayList(berkas.map { it.toString() }))
         })
     }
 
@@ -762,7 +683,7 @@ class MainActivity : ComponentActivity() {
                 main.post { tvStatus.text = "Menyalin $nama (${i + 1}/${berkas.size}) ke $lokasi..." }
                 try {
                     val bersih = BerkasUtil.namaAman(nama)
-                    val tujuanFile = root.createFile(BerkasUtil.mimeDari(bersih), bersih)
+                    val tujuanFile = BerkasUtil.buatBerkas(root, bersih)
                         ?: throw IllegalStateException("tidak bisa membuat file")
                     val masuk = contentResolver.openInputStream(sumberBerkas)
                         ?: throw IllegalStateException("tidak bisa membaca berkas")
@@ -817,7 +738,6 @@ class MainActivity : ComponentActivity() {
         private const val PREF = "pengaturan"
         private const val KUNCI_INTERNAL = "folder_internal"
         private const val KUNCI_SD = "folder_sd"
-        private const val KIRIM_DIR = "kirim"
         private const val LINK_DUKUNG = "https://saweria.co/RizkyAhmad9"
     }
 }
