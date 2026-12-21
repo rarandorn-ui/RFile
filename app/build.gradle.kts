@@ -31,6 +31,17 @@ android {
     kotlinOptions {
         jvmTarget = "17"
     }
+
+    // JSch dan BouncyCastle sama-sama membawa manifest multi-rilis yang bentrok saat digabung ke APK
+    packaging {
+        resources {
+            excludes += setOf(
+                "META-INF/versions/**/OSGI-INF/MANIFEST.MF",
+                "META-INF/versions/**/module-info.class",
+                "META-INF/DEPENDENCIES",
+            )
+        }
+    }
 }
 
 dependencies {
