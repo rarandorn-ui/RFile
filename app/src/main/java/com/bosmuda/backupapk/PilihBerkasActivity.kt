@@ -22,7 +22,6 @@ import android.widget.CheckBox
 import android.widget.LinearLayout
 import android.widget.ListView
 import android.widget.TextView
-import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
@@ -33,7 +32,7 @@ import java.io.File
  * ketuk file untuk mencentang, ketuk folder untuk masuk, lalu tekan KIRIM.
  * Bisa memilih banyak file dari beberapa folder sebelum dikirim.
  */
-class PilihBerkasActivity : ComponentActivity() {
+class PilihBerkasActivity : DasarActivity() {
 
     private lateinit var tvJalur: TextView
     private lateinit var panelIzin: LinearLayout
@@ -72,7 +71,7 @@ class PilihBerkasActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         modePasang = intent.getBooleanExtra(EXTRA_PASANG, false)
         modeKembali = intent.getBooleanExtra(EXTRA_KEMBALI, false)
-        setContentView(buatTampilan())
+        pasangTampilan(buatTampilan())
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 naikKeAtas()
@@ -261,61 +260,50 @@ class PilihBerkasActivity : ComponentActivity() {
     private fun dp(n: Int): Int = (n * resources.displayMetrics.density).toInt()
 
     private fun buatTampilan(): View {
-        val akar = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setBackgroundColor(0xFFFAFAFA.toInt())
-        }
+        val akar = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
 
-        akar.addView(TextView(this).apply {
-            text = if (modePasang) "Pilih APK untuk dipasang" else "Pilih file"
-            textSize = 18f
-            setTextColor(0xFFFFFFFF.toInt())
-            setBackgroundColor(0xFF212121.toInt())
-            setPadding(dp(16), dp(14), dp(16), dp(14))
-        })
+        // Judul di header RFile. Tombol kembali naik satu tingkat, sama seperti tombol Kembali di HP.
+        val kepala = KepalaLayar(this) { naikKeAtas() }
+        kepala.judul.text = if (modePasang) "Pilih APK untuk dipasang" else "Pilih file"
+        akar.addView(kepala, LinearLayout.LayoutParams(Ui.ISI, Ui.BUNGKUS))
 
-        tvJalur = TextView(this).apply {
-            textSize = 12f
-            setTextColor(0xFF6B6B6B.toInt())
-            setPadding(dp(16), dp(10), dp(16), dp(6))
-        }
+        tvJalur = Ui.teks(this, "", 12f, cTeks2).apply { setPadding(dp(16), dp(2), dp(16), dp(6)) }
         akar.addView(tvJalur)
 
         panelIzin = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(8), dp(16), dp(12))
+            background = Ui.panel(this@PilihBerkasActivity, cPanel, cEmas, 12)
+            setPadding(dp(16), dp(14), dp(16), dp(14))
             visibility = View.GONE
-            addView(TextView(this@PilihBerkasActivity).apply {
-                text = "Untuk melihat file di HP, RFile perlu izin akses semua file. Setelah diizinkan, kembali ke sini."
-                textSize = 13f
-                setTextColor(0xFF4A4F54.toInt())
-            })
-            addView(Button(this@PilihBerkasActivity).apply {
-                text = "Izinkan akses file"
-                setOnClickListener { mintaIzin() }
-            })
+            addView(
+                Ui.teks(this@PilihBerkasActivity, "Untuk melihat file di HP, RFile perlu izin akses semua file. Setelah diizinkan, kembali ke sini.", 13f, cTeks2)
+                    .apply { setLineSpacing(0f, 1.15f) },
+            )
+            addView(
+                Ui.tombol(this@PilihBerkasActivity, "Izinkan akses file", GayaTombol.EMAS) { mintaIzin() },
+                LinearLayout.LayoutParams(Ui.ISI, Ui.BUNGKUS).apply { topMargin = dp(12) },
+            )
         }
-        akar.addView(panelIzin)
+        akar.addView(panelIzin, LinearLayout.LayoutParams(Ui.ISI, Ui.BUNGKUS).apply { setMargins(dp(16), dp(8), dp(16), 0) })
 
         list = ListView(this).apply {
             choiceMode = ListView.CHOICE_MODE_NONE
             divider = null
+            selector = android.graphics.drawable.ColorDrawable(0)
         }
         akar.addView(list, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
 
         val bawah = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setBackgroundColor(0xFFFFFFFF.toInt())
+            setBackgroundColor(cPanel)
             setPadding(dp(14), dp(10), dp(14), dp(10))
         }
-        tvRingkas = TextView(this).apply {
-            textSize = 14f
-            setTextColor(0xFF212121.toInt())
-        }
+        tvRingkas = Ui.teks(this, "", 14f, cTeks)
         bawah.addView(tvRingkas, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         btnKirim = Button(this).apply {
             text = "KIRIM"
+            gayaUtama()
             isAllCaps = true
         }
         bawah.addView(btnKirim)
@@ -358,11 +346,11 @@ class PilihBerkasActivity : ComponentActivity() {
 
             val kolom = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
             nama.textSize = 15f
-            nama.setTextColor(0xFF212121.toInt())
+            nama.setTextColor(ctx.cTeks)
             nama.maxLines = 1
             nama.ellipsize = android.text.TextUtils.TruncateAt.MIDDLE
             ket.textSize = 12f
-            ket.setTextColor(0xFF6B6B6B.toInt())
+            ket.setTextColor(ctx.cTeks2)
             kolom.addView(nama)
             kolom.addView(ket)
             baris.addView(kolom, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
@@ -371,7 +359,7 @@ class PilihBerkasActivity : ComponentActivity() {
 
             panah.text = "\u203A"
             panah.textSize = 20f
-            panah.setTextColor(0xFF9A9A9A.toInt())
+            panah.setTextColor(ctx.cTeks3)
             baris.addView(panah)
         }
     }

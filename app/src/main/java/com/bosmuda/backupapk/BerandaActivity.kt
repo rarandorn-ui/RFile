@@ -4,26 +4,20 @@ import android.animation.ValueAnimator
 import android.app.AlertDialog
 import android.content.Intent
 import android.graphics.drawable.GradientDrawable
-import android.graphics.Color
-import android.graphics.drawable.ColorDrawable
 import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
-import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
-import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
-import android.widget.PopupWindow
 import android.widget.ScrollView
 import android.widget.TextView
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.widget.doAfterTextChanged
 import java.io.File
-import java.util.Calendar
 import java.util.Locale
 
 /**
@@ -48,7 +42,6 @@ class BerandaActivity : DasarActivity(), IndeksPenyimpanan.Pantau {
     private val urutKategori = listOf(Kategori.GAMBAR, Kategori.VIDEO, Kategori.MUSIK, Kategori.DOKUMEN, Kategori.APK)
     private val urutTile = listOf(Kategori.GAMBAR, Kategori.VIDEO, Kategori.MUSIK, Kategori.DOKUMEN, Kategori.ARSIP, Kategori.APK)
 
-    private lateinit var sapa: TextView
     private lateinit var wadahTab: FrameLayout
     private lateinit var barisNav: LinearLayout
     private val navIkon = ArrayList<ImageView>()
@@ -97,13 +90,8 @@ class BerandaActivity : DasarActivity(), IndeksPenyimpanan.Pantau {
         kepala.addView(ImageView(this).apply { setImageResource(R.drawable.logo_rfile); scaleType = ImageView.ScaleType.FIT_CENTER }, LinearLayout.LayoutParams(dp(46), dp(46)))
         val kolomJudul = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         kolomJudul.addView(Ui.teks(this, "RFile", 21f, cTeks, tebal = true, satuBaris = true))
-        sapa = Ui.teks(this, "", 12.5f, cTeks2, satuBaris = true)
-        kolomJudul.addView(sapa)
         kepala.addView(kolomJudul, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(10) })
         kepala.addView(Ui.tombolIkon(this, Ik.search, cTeks) { startActivity(JelajahActivity.cari(this)) }, LinearLayout.LayoutParams(dp(46), dp(46)))
-        val tombolMenuBaru = Ui.tombolIkon(this, Ik.more, cTeks) { tampilMenu() }
-        tombolMenu = tombolMenuBaru
-        kepala.addView(tombolMenuBaru, LinearLayout.LayoutParams(dp(46), dp(46)))
         kolomUtama.addView(kepala, LinearLayout.LayoutParams(Ui.ISI, Ui.BUNGKUS))
 
         wadahTab = FrameLayout(this)
@@ -147,13 +135,11 @@ class BerandaActivity : DasarActivity(), IndeksPenyimpanan.Pantau {
             splashSudahTampil = true
             tampilSplash(akar)
         }
-        perbaruiSapa()
         pilihTab(tabTerakhir)
     }
 
     override fun onResume() {
         super.onResume()
-        perbaruiSapa()
         segarStatusDrive()
         IndeksPenyimpanan.pasang(this)
         if (Penyimpanan.punyaAkses(this)) IndeksPenyimpanan.mulai(this)
@@ -163,7 +149,6 @@ class BerandaActivity : DasarActivity(), IndeksPenyimpanan.Pantau {
 
     override fun onPause() {
         super.onPause()
-        menuTerbuka?.dismiss()
         IndeksPenyimpanan.lepas(this)
     }
 
@@ -217,20 +202,6 @@ class BerandaActivity : DasarActivity(), IndeksPenyimpanan.Pantau {
         }, SPLASH_MS)
     }
 
-    private fun salam(): String {
-        val jam = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
-        return when (jam) {
-            in 4..10 -> "Selamat pagi"
-            in 11..14 -> "Selamat siang"
-            in 15..17 -> "Selamat sore"
-            else -> "Selamat malam"
-        }
-    }
-
-    private fun perbaruiSapa() {
-        sapa.text = "${salam()}, Bos Muda"
-    }
-
     // =====================================================================================
     // Tab
     // =====================================================================================
@@ -266,7 +237,7 @@ class BerandaActivity : DasarActivity(), IndeksPenyimpanan.Pantau {
             gravity = Gravity.CENTER_VERTICAL
         }
         b.addView(Ui.teks(this, teks, 21f, cTeks, tebal = true, satuBaris = true), LinearLayout.LayoutParams(0, Ui.BUNGKUS, 1f))
-        b.addView(Ui.tombolIkon(this, Ik.search, cTeks) { startActivity(JelajahActivity.cari(this)) }, LinearLayout.LayoutParams(dp(46), dp(46)))
+        b.setPadding(dp(4), dp(12), 0, dp(6))
         return b
     }
 
@@ -292,88 +263,6 @@ class BerandaActivity : DasarActivity(), IndeksPenyimpanan.Pantau {
         b.addView(tengah, LinearLayout.LayoutParams(0, Ui.BUNGKUS, 1f).apply { marginStart = dp(12) })
         kanan?.let { b.addView(it) }
         return b
-    }
-
-    // =====================================================================================
-    // Menu ⋮ di header (sama di semua tab)
-    // =====================================================================================
-
-    private var tombolMenu: View? = null
-    private var menuTerbuka: PopupWindow? = null
-
-    private fun tampilMenu() {
-        val jangkar = tombolMenu ?: return
-        menuTerbuka?.dismiss()
-        val lebar = dp(260)
-        val isi = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(6), dp(6), dp(6), dp(6))
-            background = Ui.panel(this@BerandaActivity, cPanel, cAksen, 12)
-        }
-        val popup = PopupWindow(isi, lebar, ViewGroup.LayoutParams.WRAP_CONTENT, true)
-        popup.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-        popup.isOutsideTouchable = true
-        popup.elevation = dpf(8f)
-        popup.setOnDismissListener { if (menuTerbuka === popup) menuTerbuka = null }
-        menuTerbuka = popup
-
-        fun baris(ikon: Int, judul: String, sub: String?, aktif: Boolean = false, aksi: () -> Unit) {
-            val b = LinearLayout(this@BerandaActivity).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                setPadding(dp(8), dp(9), dp(10), dp(9))
-                val tekan = TypedValue()
-                this@BerandaActivity.theme.resolveAttribute(android.R.attr.selectableItemBackground, tekan, true)
-                setBackgroundResource(tekan.resourceId)
-                isClickable = true
-                isFocusable = true
-                setOnClickListener {
-                    popup.dismiss()
-                    aksi()
-                }
-            }
-            val warnaKotak = if (aktif) cAksen else cAksenLembut
-            val kotak = FrameLayout(this@BerandaActivity).apply {
-                background = Ui.panel(this@BerandaActivity, warnaKotak, warnaKotak, 7)
-                addView(
-                    Ui.ikon(this@BerandaActivity, if (aktif) Ik.check else ikon, 18, if (aktif) cDiAksen else cAksen),
-                    FrameLayout.LayoutParams(dp(18), dp(18), Gravity.CENTER),
-                )
-            }
-            val tengah = LinearLayout(this@BerandaActivity).apply { orientation = LinearLayout.VERTICAL }
-            tengah.addView(Ui.teks(this@BerandaActivity, judul, 15f, if (aktif) cAksen else cTeks, satuBaris = true))
-            if (sub != null) {
-                tengah.addView(
-                    Ui.teks(this@BerandaActivity, sub, 12.5f, cTeks2, satuBaris = true),
-                    LinearLayout.LayoutParams(Ui.ISI, Ui.BUNGKUS).apply { topMargin = dp(2) },
-                )
-            }
-            b.addView(kotak, LinearLayout.LayoutParams(dp(34), dp(34)))
-            b.addView(tengah, LinearLayout.LayoutParams(0, Ui.BUNGKUS, 1f).apply { marginStart = dp(12) })
-            isi.addView(b, LinearLayout.LayoutParams(Ui.ISI, Ui.BUNGKUS))
-        }
-
-        baris(Ik.search, "Cari berkas", "Cari di semua penyimpanan") {
-            startActivity(JelajahActivity.cari(this))
-        }
-        val diPengaturan = tabAktif == TAB_PENGATURAN
-        baris(
-            Ik.sliders,
-            "Pengaturan",
-            if (diPengaturan) "Sedang dibuka" else "Tema, nama HP, folder tujuan",
-            aktif = diPengaturan,
-        ) {
-            pilihTab(TAB_PENGATURAN)
-        }
-        isi.addView(
-            View(this).apply { setBackgroundColor(cGaris) },
-            LinearLayout.LayoutParams(Ui.ISI, dp(1)).apply { setMargins(dp(10), dp(6), dp(10), dp(6)) },
-        )
-        baris(Ik.heart, "Dukung pengembang", null) { bukaDukungPengembang() }
-        baris(Ik.info, "Tentang RFile", "Versi ${versiAplikasi()}") { tampilTentang() }
-
-        // Rata kanan dengan tombol ⋮, tepat di bawah header.
-        popup.showAsDropDown(jangkar, jangkar.width - lebar, dp(4))
     }
 
     private fun bukaDukungPengembang() {
@@ -635,6 +524,10 @@ class BerandaActivity : DasarActivity(), IndeksPenyimpanan.Pantau {
             kartu.addView(judul)
             kartu.addView(Ui.teks(this, "${formatUkuran(v.terpakai)} dari ${formatUkuran(v.total)}", 12f, cTeks2).apply { setPadding(0, dp(3), 0, dp(6)) })
             kartu.addView(GarisSegmen(this, 30).also { it.persen = pct.toFloat() }, LinearLayout.LayoutParams(Ui.ISI, dp(6)))
+            kartu.addView(Ui.teks(this, "Ketuk untuk menjelajah ›", 12f, cAksen).apply { setPadding(0, dp(6), 0, 0) })
+            kartu.background = Ui.panelTekan(this, cPanel, 10)
+            kartu.isClickable = true
+            kartu.setOnClickListener { startActivity(JelajahActivity.kartuSd(this, v.akar.path)) }
             wadahVolume.addView(kartu, LinearLayout.LayoutParams(Ui.ISI, Ui.BUNGKUS).apply { topMargin = dp(10) })
         }
 
@@ -855,6 +748,12 @@ class BerandaActivity : DasarActivity(), IndeksPenyimpanan.Pantau {
                 bukaDukungPengembang()
             }),
             LinearLayout.LayoutParams(Ui.ISI, Ui.BUNGKUS),
+        )
+        isi.addView(
+            barisMenu(Ik.info, "Tentang RFile", "Versi aplikasi ini", chevron(), aksi = {
+                tampilTentang()
+            }),
+            LinearLayout.LayoutParams(Ui.ISI, Ui.BUNGKUS).apply { topMargin = dp(8) },
         )
         isi.addView(
             Ui.teks(this, "RFile ${versiAplikasi()}", 12.5f, cTeks3).apply { gravity = Gravity.CENTER; setPadding(0, dp(18), 0, 0) },

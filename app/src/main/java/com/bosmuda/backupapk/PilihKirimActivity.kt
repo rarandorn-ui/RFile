@@ -29,7 +29,6 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
-import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
 import java.io.File
 
@@ -38,7 +37,7 @@ import java.io.File
  * Semua pilihan dikumpulkan di satu keranjang, lalu dikirim sekaligus lewat tombol KIRIM.
  * Aplikasi yang terpisah (split) digabung dulu jadi satu .apk sebelum dikirim.
  */
-class PilihKirimActivity : ComponentActivity() {
+class PilihKirimActivity : DasarActivity() {
 
     /** Satu item yang bisa dipilih: aplikasi, foto, video, musik, atau berkas lain. */
     private class Pilihan(
@@ -106,7 +105,7 @@ class PilihKirimActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContentView(buatTampilan())
+        pasangTampilan(buatTampilan())
         perbaruiBawah()
 
         // Kalau dibuka dari menu Bagikan, berkas yang dibagikan langsung masuk keranjang
@@ -138,35 +137,13 @@ class PilihKirimActivity : ComponentActivity() {
     private fun buatTampilan(): View {
         val akar = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.WHITE)
         }
 
-        // Bilah atas: panah kembali dan judul
-        val bilah = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(4), dp(8), dp(12), dp(8))
-        }
-        bilah.addView(
-            TextView(this).apply {
-                text = "\u2190"
-                textSize = 22f
-                gravity = Gravity.CENTER
-                setTextColor(Color.parseColor("#212121"))
-                setOnClickListener { finish() }
-            },
-            LinearLayout.LayoutParams(dp(48), dp(48))
-        )
-        bilah.addView(
-            TextView(this).apply {
-                text = "Pilih File"
-                textSize = 20f
-                setTypeface(null, Typeface.BOLD)
-                setTextColor(Color.parseColor("#212121"))
-            },
-            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-        )
-        akar.addView(bilah, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        // Judul di header RFile dan tombol kembali
+        val kepala = KepalaLayar(this) { finish() }
+        kepala.judul.text = "Pilih File"
+        kepala.sub.visibility = View.GONE
+        akar.addView(kepala, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
         // Deretan tab
         val deretan = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
@@ -196,7 +173,7 @@ class PilihKirimActivity : ComponentActivity() {
         // Baris keterangan kecil (memuat, atau pesan gagal)
         tvStatus = TextView(this).apply {
             textSize = 12f
-            setTextColor(Color.parseColor("#616161"))
+            setTextColor(cTeks2)
             setPadding(dp(16), dp(6), dp(16), dp(6))
             visibility = View.GONE
         }
@@ -219,7 +196,7 @@ class PilihKirimActivity : ComponentActivity() {
         tvPesan = TextView(this).apply {
             gravity = Gravity.CENTER
             textSize = 14f
-            setTextColor(Color.parseColor("#757575"))
+            setTextColor(cTeks2)
             setPadding(dp(24), dp(24), dp(24), dp(24))
             visibility = View.GONE
         }
@@ -234,7 +211,7 @@ class PilihKirimActivity : ComponentActivity() {
                 text = "Untuk melihat foto, video, dan musik, RFile perlu izin akses semua file."
                 textSize = 14f
                 gravity = Gravity.CENTER
-                setTextColor(Color.parseColor("#424242"))
+                setTextColor(cTeks2)
             }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
             addView(tombol("Beri izin").apply { setOnClickListener { mintaIzin() } }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(16) })
         }
@@ -249,7 +226,7 @@ class PilihKirimActivity : ComponentActivity() {
         tvFile = TextView(this).apply {
             textSize = 14f
             gravity = Gravity.CENTER
-            setTextColor(Color.parseColor("#424242"))
+            setTextColor(cTeks2)
         }
         panelFile.addView(tvFile, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         panelFile.addView(
@@ -273,7 +250,7 @@ class PilihKirimActivity : ComponentActivity() {
         }
         tvRingkas = TextView(this).apply {
             textSize = 14f
-            setTextColor(Color.parseColor("#212121"))
+            setTextColor(cTeks)
         }
         bawah.addView(tvRingkas, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         btnKirim = tombol("KIRIM").apply { setOnClickListener { kirimSekarang() } }
@@ -283,28 +260,28 @@ class PilihKirimActivity : ComponentActivity() {
         return akar
     }
 
-    private fun garisTipis(): View = View(this).apply { setBackgroundColor(Color.parseColor("#E0E0E0")) }
+    private fun garisTipis(): View = View(this).apply { setBackgroundColor(cGaris) }
 
     /** Tombol berbentuk kapsul biru, dipakai untuk BERI IZIN, buka penjelajah, dan KIRIM. */
     private fun tombol(teks: String): TextView = TextView(this).apply {
         text = teks
         textSize = 14f
         setTypeface(null, Typeface.BOLD)
-        setTextColor(Color.WHITE)
+        setTextColor(cDiAksen)
         gravity = Gravity.CENTER
         setPadding(dp(24), dp(11), dp(24), dp(11))
         background = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
             cornerRadius = dp(6).toFloat()
-            setColor(Color.parseColor("#1A73E8"))
+            setColor(cAksen)
         }
     }
 
     private fun segarkanTab() {
         for (i in tabLabel.indices) {
             val aktif = i == tabAktif
-            tabLabel[i].setTextColor(Color.parseColor(if (aktif) "#212121" else "#757575"))
-            tabGaris[i].setBackgroundColor(if (aktif) Color.parseColor("#1A73E8") else Color.TRANSPARENT)
+            tabLabel[i].setTextColor(if (aktif) cTeks else cTeks2)
+            tabGaris[i].setBackgroundColor(if (aktif) cAksen else Color.TRANSPARENT)
         }
     }
 
@@ -525,14 +502,14 @@ class PilihKirimActivity : ComponentActivity() {
         val lebarLayar = resources.displayMetrics.widthPixels
         val nama = TextView(this).apply {
             textSize = 12f
-            setTextColor(Color.parseColor("#212121"))
+            setTextColor(cTeks)
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
             gravity = Gravity.CENTER_HORIZONTAL
         }
         val ukur = TextView(this).apply {
             textSize = 10f
-            setTextColor(Color.parseColor("#757575"))
+            setTextColor(cTeks2)
             gravity = Gravity.CENTER_HORIZONTAL
         }
         val centang = TextView(this).apply {
@@ -599,7 +576,7 @@ class PilihKirimActivity : ComponentActivity() {
                     scaleType = ImageView.ScaleType.CENTER_CROP
                 }
                 val bingkai = FrameLayout(this).apply {
-                    setBackgroundColor(Color.parseColor("#ECEFF1"))
+                    setBackgroundColor(cPanel2)
                     layoutParams = AbsListView.LayoutParams(kotak, kotak)
                 }
                 bingkai.addView(gambar, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
@@ -619,16 +596,16 @@ class PilihKirimActivity : ComponentActivity() {
             shape = GradientDrawable.OVAL
             setColor(
                 when {
-                    terpilih -> Color.parseColor("#1A73E8")
+                    terpilih -> cAksen
                     diAtasGambar -> Color.parseColor("#66000000")
-                    else -> Color.WHITE
+                    else -> cPanel
                 }
             )
             setStroke(
                 dp(2),
                 when {
                     terpilih || diAtasGambar -> Color.WHITE
-                    else -> Color.parseColor("#BDBDBD")
+                    else -> cTeks3
                 }
             )
         }

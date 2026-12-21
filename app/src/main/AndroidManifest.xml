@@ -69,11 +69,11 @@
             </intent-filter>
         </activity>
 
-        <!-- Layar lama (Terima cepat, Cadangkan aplikasi, Folder tujuan): tampilan terang seperti sebelumnya -->
+        <!-- Layar lama (Terima cepat, Cadangkan aplikasi, Folder tujuan): tampilan RFile seperti Beranda -->
         <activity
             android:name=".MainActivity"
             android:exported="true"
-            android:theme="@android:style/Theme.Material.Light.DarkActionBar">
+            android:theme="@style/Theme.Rfile">
 
             <!-- Supaya RFile muncul di menu Bagikan untuk file apa saja -->
             <intent-filter>
@@ -88,7 +88,7 @@
             android:name=".PilihBerkasActivity"
             android:exported="false"
             android:label="Pilih file"
-            android:theme="@android:style/Theme.Material.Light.DarkActionBar" />
+            android:theme="@style/Theme.Rfile" />
 
         <!-- Jelajah penyimpanan: daftar berkas, operasi, pencarian, dan kategori -->
         <activity
@@ -149,19 +149,20 @@
             android:name=".PilihKirimActivity"
             android:exported="false"
             android:label="Pilih File"
-            android:theme="@android:style/Theme.Material.Light.NoActionBar" />
+            android:theme="@style/Theme.Rfile" />
 
         <activity
             android:name=".KirimCepatActivity"
             android:exported="false"
             android:label="Kirim Cepat"
-            android:theme="@android:style/Theme.Material.Light.DarkActionBar" />
+            android:screenOrientation="portrait"
+            android:theme="@style/Theme.Rfile" />
 
         <activity
             android:name=".PasangApkActivity"
             android:exported="false"
             android:label="Pasang APK"
-            android:theme="@android:style/Theme.Material.Light.DarkActionBar" />
+            android:theme="@style/Theme.Rfile" />
 
         <!-- Untuk membagikan file ke aplikasi lain dengan aman -->
         <provider

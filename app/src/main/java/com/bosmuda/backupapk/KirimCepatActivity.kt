@@ -27,7 +27,6 @@ import android.widget.LinearLayout
 import android.widget.ListView
 import android.widget.ProgressBar
 import android.widget.TextView
-import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.documentfile.provider.DocumentFile
 import com.google.android.gms.nearby.Nearby
@@ -71,12 +70,13 @@ import java.util.UUID
  *    Penerima memasukkan kode pasangan yang tampil di pengirim. Bisa juga scan QR code.
  *    Berkas dienkripsi AES-256-GCM dengan kunci dari kode pasangan.
  */
-class KirimCepatActivity : ComponentActivity() {
+class KirimCepatActivity : DasarActivity() {
 
     private val main = Handler(Looper.getMainLooper())
     private val kirimMode: Boolean by lazy { intent.getStringExtra(EXTRA_MODE) == MODE_KIRIM }
 
     private lateinit var tvJudul: TextView
+    private lateinit var kepalaLayar: KepalaLayar
     private lateinit var tvPetunjuk: TextView
     private lateinit var tvStatus: TextView
     private lateinit var listPerangkat: ListView
@@ -165,13 +165,23 @@ class KirimCepatActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContentView(R.layout.activity_kirim_cepat)
+        // Header RFile di atas (judul dan tombol kembali), isi layar tetap dari layout
+        kepalaLayar = KepalaLayar(this) { finish() }
+        kepalaLayar.sub.visibility = View.GONE
+        val akarLayar = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        akarLayar.addView(kepalaLayar, LinearLayout.LayoutParams(Ui.ISI, Ui.BUNGKUS))
+        akarLayar.addView(
+            layoutInflater.inflate(R.layout.activity_kirim_cepat, akarLayar, false),
+            LinearLayout.LayoutParams(Ui.ISI, 0, 1f),
+        )
+        pasangTampilan(akarLayar)
         PengaturanKirim.pantau(this, pantauPengaturan)
 
         // Layar tetap menyala selama halaman ini terbuka, supaya transfer besar tidak terhenti
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
         tvJudul = findViewById(R.id.tvJudulKirimCepat)
+        tvJudul.visibility = View.GONE // judul sudah ada di header RFile
         tvPetunjuk = findViewById(R.id.tvPetunjukKirimCepat)
         tvStatus = findViewById(R.id.tvStatusKirimCepat)
         listPerangkat = findViewById(R.id.listPerangkat)
@@ -180,6 +190,8 @@ class KirimCepatActivity : ComponentActivity() {
         daftarBerkas = findViewById(R.id.daftarBerkas)
         btnScan = findViewById(R.id.btnScan)
         btnTutup = findViewById(R.id.btnTutup)
+        btnScan.gayaUtama()
+        btnTutup.gayaGaris()
 
         nsdManager = getSystemService(Context.NSD_SERVICE) as? NsdManager
         connections = Nearby.getConnectionsClient(this)
@@ -204,7 +216,7 @@ class KirimCepatActivity : ComponentActivity() {
         jalurKirim = intent.getStringArrayListExtra(EXTRA_JALUR).orEmpty().map { Uri.parse(it) }
 
         if (kirimMode) {
-            tvJudul.text = "Kirim Cepat"
+            kepalaLayar.judul.text = "Kirim Cepat"
             tvPetunjuk.text = "Penerima bisa memilih HP ini dari daftar di Wi-Fi yang sama, lalu memasukkan kode pasangan di bawah. Bisa juga scan QR code. Berkas dienkripsi."
             btnScan.visibility = View.GONE
             tvStatus.text = "${jalurKirim.size} berkas siap dikirim. Mencari HP penerima..."
@@ -213,7 +225,7 @@ class KirimCepatActivity : ComponentActivity() {
                 mulaiDiscovery()
             }
         } else {
-            tvJudul.text = "Terima Cepat"
+            kepalaLayar.judul.text = "Terima Cepat"
             tvPetunjuk.text = "Pilih pengirim dari daftar di Wi-Fi yang sama, lalu masukkan kode pasangan yang tampil di HP pengirim. Bisa juga scan QR code. Biarkan layar ini terbuka."
             ivQr.visibility = View.GONE
             tvAlamat.visibility = View.GONE
@@ -855,7 +867,7 @@ class KirimCepatActivity : ComponentActivity() {
             .setDesiredBarcodeFormats(ScanOptions.QR_CODE)
             .setPrompt("Arahkan kamera ke QR code pengirim")
             .setBeepEnabled(false)
-            .setOrientationLocked(true)
+            .setOrientationLocked(false) // scanner ikut posisi HP; layar Kirim Cepat tetap tegak lewat manifest
         scanner.launch(opsi)
     }
 
@@ -1099,11 +1111,11 @@ class KirimCepatActivity : ComponentActivity() {
                 STATUS_SELESAI -> {
                     b.bar.isIndeterminate = false
                     b.bar.progress = 100
-                    b.tvNama.setTextColor(Color.parseColor("#2E7D32"))
+                    b.tvNama.setTextColor(cHijau)
                 }
                 STATUS_GAGAL -> {
                     b.bar.isIndeterminate = false
-                    b.tvNama.setTextColor(Color.parseColor("#C62828"))
+                    b.tvNama.setTextColor(cMerah)
                 }
                 else -> if (persen >= 0) {
                     b.bar.isIndeterminate = false

@@ -14,19 +14,16 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
 import android.view.View
-import android.view.ViewGroup
-import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
-import androidx.activity.ComponentActivity
 import java.io.File
 
 /**
  * Memasang file .apk langsung lewat pemasang bawaan Android, tanpa lewat file manager.
  * Hasilnya ditulis apa adanya, termasuk pesan alasan dari sistem kalau pemasangan gagal.
  */
-class PasangApkActivity : ComponentActivity() {
+class PasangApkActivity : DasarActivity() {
 
     private lateinit var tvLog: TextView
     private lateinit var scroll: ScrollView
@@ -78,7 +75,7 @@ class PasangApkActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContentView(buatTampilan())
+        pasangTampilan(buatTampilan())
         antrean = intent.getStringArrayListExtra(EXTRA_BERKAS).orEmpty().map { File(it) }
 
         val saring = IntentFilter(AKSI_HASIL)
@@ -215,50 +212,44 @@ class PasangApkActivity : ComponentActivity() {
     private fun dp(n: Int): Int = (n * resources.displayMetrics.density).toInt()
 
     private fun buatTampilan(): View {
-        val akar = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setBackgroundColor(0xFFFAFAFA.toInt())
-        }
+        val akar = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
 
-        akar.addView(TextView(this).apply {
-            text = "Pasang APK"
-            textSize = 18f
-            setTextColor(0xFFFFFFFF.toInt())
-            setBackgroundColor(0xFF212121.toInt())
-            setPadding(dp(16), dp(14), dp(16), dp(14))
-        })
+        // Judul hanya di satu tempat: header RFile (bilah judul Android dimatikan lewat tema)
+        val kepala = KepalaLayar(this) { finish() }
+        kepala.judul.text = "Pasang APK"
+        kepala.sub.text = "Pasang file .apk tanpa file manager"
+        akar.addView(kepala, LinearLayout.LayoutParams(Ui.ISI, Ui.BUNGKUS))
 
         panelIzin = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(8), dp(16), dp(12))
+            background = Ui.panel(this@PasangApkActivity, cPanel, cEmas, 12)
+            setPadding(dp(16), dp(14), dp(16), dp(14))
             visibility = View.GONE
-            addView(TextView(this@PasangApkActivity).apply {
-                text = "Android meminta izin dulu supaya RFile boleh memasang aplikasi. Setelah diizinkan, kembali ke sini."
-                textSize = 13f
-                setTextColor(0xFF4A4F54.toInt())
-            })
-            addView(Button(this@PasangApkActivity).apply {
-                text = "Izinkan pasang dari RFile"
-                setOnClickListener { bukaIzin() }
-            })
+            addView(
+                Ui.teks(this@PasangApkActivity, "Android meminta izin dulu supaya RFile boleh memasang aplikasi. Setelah diizinkan, kembali ke sini.", 13f, cTeks2)
+                    .apply { setLineSpacing(0f, 1.15f) },
+            )
+            addView(
+                Ui.tombol(this@PasangApkActivity, "Izinkan pasang dari RFile", GayaTombol.EMAS) { bukaIzin() },
+                LinearLayout.LayoutParams(Ui.ISI, Ui.BUNGKUS).apply { topMargin = dp(12) },
+            )
         }
-        akar.addView(panelIzin)
+        akar.addView(panelIzin, LinearLayout.LayoutParams(Ui.ISI, Ui.BUNGKUS).apply { setMargins(dp(16), dp(12), dp(16), 0) })
 
-        scroll = ScrollView(this)
+        scroll = ScrollView(this).apply { background = Ui.panel(this@PasangApkActivity, cPanel, cGaris, 10) }
         tvLog = TextView(this).apply {
             textSize = 14f
-            setTextColor(0xFF212121.toInt())
-            setPadding(dp(16), dp(10), dp(16), dp(10))
+            setTextColor(cTeks)
+            setPadding(dp(14), dp(12), dp(14), dp(12))
             setTextIsSelectable(true)
         }
         scroll.addView(tvLog)
-        akar.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        akar.addView(scroll, LinearLayout.LayoutParams(Ui.ISI, 0, 1f).apply { setMargins(dp(16), dp(12), dp(16), dp(12)) })
 
-        akar.addView(Button(this).apply {
-            text = "TUTUP"
-            setOnClickListener { finish() }
-        })
-
+        akar.addView(
+            Ui.tombol(this, "Tutup", GayaTombol.GARIS) { finish() },
+            LinearLayout.LayoutParams(Ui.ISI, Ui.BUNGKUS).apply { setMargins(dp(16), 0, dp(16), dp(16)) },
+        )
         return akar
     }
 

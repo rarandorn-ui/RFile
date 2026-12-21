@@ -25,13 +25,12 @@ import android.widget.RadioButton
 import android.widget.RadioGroup
 import android.widget.TextView
 import android.widget.Toast
-import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.widget.doAfterTextChanged
 import androidx.documentfile.provider.DocumentFile
 import java.io.File
 
-class MainActivity : ComponentActivity() {
+class MainActivity : DasarActivity() {
 
     /** Satu aplikasi yang bisa dicadangkan. [sumber] berisi jalur semua file APK-nya. */
     private data class AplikasiItem(
@@ -43,6 +42,7 @@ class MainActivity : ComponentActivity() {
 
     private val main = Handler(Looper.getMainLooper())
 
+    private lateinit var kepalaLayar: KepalaLayar
     private lateinit var halamanAplikasi: LinearLayout
     private lateinit var halamanKirim: LinearLayout
     private lateinit var halamanPengaturan: LinearLayout
@@ -134,7 +134,15 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContentView(R.layout.activity_main)
+        // Header RFile di atas, isi halaman dari layout di bawahnya. Judulnya berganti mengikuti halaman.
+        kepalaLayar = KepalaLayar(this) { finish() }
+        val akarLayar = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        akarLayar.addView(kepalaLayar, LinearLayout.LayoutParams(Ui.ISI, Ui.BUNGKUS))
+        akarLayar.addView(
+            layoutInflater.inflate(R.layout.activity_main, akarLayar, false),
+            LinearLayout.LayoutParams(Ui.ISI, 0, 1f),
+        )
+        pasangTampilan(akarLayar)
 
         halamanAplikasi = findViewById(R.id.halamanAplikasi)
         halamanKirim = findViewById(R.id.halamanKirim)
@@ -157,6 +165,10 @@ class MainActivity : ComponentActivity() {
         btnPilihBerkas = findViewById(R.id.btnPilihBerkas)
         btnPasangApk = findViewById(R.id.btnPasangApk)
         btnDukung = findViewById(R.id.btnDukung)
+        btnCadangkan.gayaUtama()
+        btnPilihFolder.gayaGaris()
+        btnDukung.gayaGaris()
+        findViewById<View>(R.id.tvJudul).visibility = View.GONE // judul sudah ada di header RFile
         etNamaHp = findViewById(R.id.etNamaHp)
         cbSambungLangsung = findViewById(R.id.cbSambungLangsung)
 
@@ -251,7 +263,8 @@ class MainActivity : ComponentActivity() {
         val halaman = listOf(halamanAplikasi, halamanKirim, halamanPengaturan)
         val tombol = listOf(navAplikasi, navKirim, navPengaturan)
         halaman.forEachIndexed { i, v -> v.visibility = if (i == nomor) View.VISIBLE else View.GONE }
-        tombol.forEachIndexed { i, b -> b.alpha = if (i == nomor) 1f else 0.5f }
+        tombol.forEachIndexed { i, b -> if (i == nomor) b.gayaUtama() else b.gayaGaris() }
+        kepalaLayar.judul.text = listOf("Cadangkan aplikasi", "Kirim & Terima", "Pengaturan")[nomor]
     }
 
     /** Folder tujuan yang sedang dipilih di pilihan "Simpan ke". */

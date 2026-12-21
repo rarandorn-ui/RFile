@@ -2,6 +2,7 @@ package com.bosmuda.backupapk
 
 import android.app.AlertDialog
 import android.content.Context
+import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.graphics.Canvas
 import android.graphics.ColorFilter
@@ -20,6 +21,7 @@ import android.view.ContextThemeWrapper
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.widget.Button
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageView
@@ -360,4 +362,30 @@ object Ui {
         }
         return luar to dalam
     }
+}
+
+/**
+ * Tombol Android yang ikut gaya RFile. Utama: latar aksen. Sekunder: panel berbingkai.
+ * Saat nonaktif, latar dan tulisan ikut redup supaya kelihatan tidak bisa ditekan.
+ */
+fun Button.gayaUtama() {
+    val c = context
+    background = StateListDrawable().apply {
+        addState(intArrayOf(-android.R.attr.state_enabled), Ui.panel(c, c.cPanel2, c.cGaris, 10))
+        addState(intArrayOf(), Ui.panel(c, c.cAksen, c.cAksen, 10))
+    }
+    setTextColor(ColorStateList(arrayOf(intArrayOf(-android.R.attr.state_enabled), intArrayOf()), intArrayOf(c.cTeks3, c.cDiAksen)))
+    isAllCaps = false
+    stateListAnimator = null
+}
+
+fun Button.gayaGaris() {
+    val c = context
+    background = StateListDrawable().apply {
+        addState(intArrayOf(-android.R.attr.state_enabled), Ui.panel(c, c.cPanel2, c.cGaris, 10))
+        addState(intArrayOf(), Ui.panel(c, c.cPanel, c.cGaris, 10))
+    }
+    setTextColor(ColorStateList(arrayOf(intArrayOf(-android.R.attr.state_enabled), intArrayOf()), intArrayOf(c.cTeks3, c.cTeks)))
+    isAllCaps = false
+    stateListAnimator = null
 }

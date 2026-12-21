@@ -37,6 +37,7 @@ class JelajahActivity : DasarActivity(), IndeksPenyimpanan.Pantau {
         const val EXTRA_PILIH_SEMUA = "pilihSemua"
         const val EXTRA_CARI = "cari"
         const val EXTRA_PILIH_FOLDER = "pilihFolder"
+        const val EXTRA_AKAR_LEPAS = "akarLepas"
         private const val PREF = "pengaturan"
         private const val KUNCI_TERSEMBUNYI = "jelajah_tersembunyi"
 
@@ -48,6 +49,10 @@ class JelajahActivity : DasarActivity(), IndeksPenyimpanan.Pantau {
 
         fun cari(ctx: Context): Intent =
             Intent(ctx, JelajahActivity::class.java).putExtra(EXTRA_CARI, true)
+
+        /** Kartu SD atau USB dibuka dari Beranda. Kalau kartunya dicabut, layar ini memberi tahu dan menutup diri. */
+        fun kartuSd(ctx: Context, akar: String): Intent =
+            folder(ctx, akar).putExtra(EXTRA_AKAR_LEPAS, akar)
 
         /** Mode memilih folder: hasilnya dikembalikan lewat setResult dengan [EXTRA_JALUR]. */
         fun pilihFolder(ctx: Context, judul: String, awal: String?): Intent =
@@ -156,6 +161,12 @@ class JelajahActivity : DasarActivity(), IndeksPenyimpanan.Pantau {
         super.onResume()
         IndeksPenyimpanan.pasang(this)
         val ada = Penyimpanan.punyaAkses(this)
+        val akarLepas = intent.getStringExtra(EXTRA_AKAR_LEPAS)
+        if (ada && akarLepas != null && !File(akarLepas).exists()) {
+            Ui.toast(this, "Kartu SD sudah dicabut")
+            finish()
+            return
+        }
         panelIzin.visibility = if (ada) View.GONE else View.VISIBLE
         daftarView.visibility = if (ada) View.VISIBLE else View.GONE
         if (ada) {
@@ -323,7 +334,7 @@ class JelajahActivity : DasarActivity(), IndeksPenyimpanan.Pantau {
             val chip = Ui.chip(this, k?.label ?: "Semua", filterJenis == k) {
                 filterJenis = k
                 perbaruiChip()
-                terapkan()
+                if (mode == Mode.FOLDER) muat() else terapkan()
             }
             barisChip.addView(chip, LinearLayout.LayoutParams(Ui.BUNGKUS, dp(32)).apply { marginEnd = dp(8) })
         }
@@ -489,17 +500,19 @@ class JelajahActivity : DasarActivity(), IndeksPenyimpanan.Pantau {
         val daftarSumber = daftarJalur
         val kat = kategoriTetap
         val semuaVolume = volume
+        // Filter kategori di folder: ambil berkas jenis itu dari seluruh isi folder lewat indeks
+        val jenisFolder = if (m == Mode.FOLDER && !pilihFolder) filterJenis else null
         perbaruiKepala()
         pemuat.execute {
             var perluIndeks = false
             val hasil: List<ItemBerkas> = try {
-                if (cari.isNotEmpty() || m == Mode.KATEGORI) {
+                if (cari.isNotEmpty() || m == Mode.KATEGORI || jenisFolder != null) {
                     val idx = IndeksPenyimpanan.hasil
                     if (idx == null) {
                         perluIndeks = true
                         emptyList()
                     } else {
-                        dariIndeks(idx, m, f, kat, daftarSumber, cari, tampilkanTersembunyi, semuaVolume)
+                        dariIndeks(idx, m, f, kat, daftarSumber, cari, tampilkanTersembunyi, semuaVolume, jenisFolder)
                     }
                 } else if (m == Mode.DAFTAR) {
                     daftarSumber.map { File(it) }.filter { it.exists() }.map { itemDari(it) }
@@ -562,6 +575,7 @@ class JelajahActivity : DasarActivity(), IndeksPenyimpanan.Pantau {
         cari: String,
         tersembunyi: Boolean,
         semuaVolume: List<Volume>,
+        jenisPaksa: Kategori?,
     ): List<ItemBerkas> {
         val istilah = cari.lowercase().split(Regex("\\s+")).filter { it.isNotEmpty() }
         val ekstensi = istilah.filter { it.length > 1 && it.startsWith(".") }.map { it.substring(1) }
@@ -580,6 +594,7 @@ class JelajahActivity : DasarActivity(), IndeksPenyimpanan.Pantau {
         for (e in idx.entri) {
             if (hasil.size >= 3000) break
             if (m == Mode.KATEGORI && e.jenis != kat) continue
+            if (jenisPaksa != null && e.jenis != jenisPaksa) continue
             if (awalan != null && !e.jalur.startsWith(awalan)) continue
             if (batasDaftar != null && e.jalur !in batasDaftar) continue
             if (!tersembunyi && (e.nama.startsWith(".") || e.jalur.contains("/."))) continue
@@ -613,7 +628,8 @@ class JelajahActivity : DasarActivity(), IndeksPenyimpanan.Pantau {
         var daftar = if (pilihFolder) semua.filter { it.folder } else semua
         val jenis = if (pilihFolder) null else filterJenis
         if (jenis != null && mode != Mode.KATEGORI) {
-            daftar = daftar.filter { it.folder && mode == Mode.FOLDER && cariTeks.isEmpty() || (!it.folder && it.jenis == jenis) }
+            // Folder disembunyikan saat filter aktif; yang tampil hanya berkas dengan jenis itu
+            daftar = daftar.filter { !it.folder && it.jenis == jenis }
         }
         val pembanding: Comparator<ItemBerkas> = when (urut) {
             1 -> compareBy { it.ubah }
@@ -629,6 +645,7 @@ class JelajahActivity : DasarActivity(), IndeksPenyimpanan.Pantau {
         if (kosong) {
             teksKosong.text = when {
                 cariTeks.isNotEmpty() -> "Tidak ada hasil untuk \"$cariTeks\""
+                jenis != null && mode == Mode.FOLDER -> "Tidak ada ${jenis.label.lowercase()} di folder ini.\nKetuk Semua untuk melihat folder dan berkas lain."
                 mode == Mode.FOLDER && folder?.listFiles() == null && folder != null -> "Folder ini tidak bisa dibuka"
                 mode == Mode.FOLDER -> "Folder ini kosong"
                 else -> "Tidak ada berkas"
