@@ -22,7 +22,7 @@ import java.util.Calendar
 import java.util.Locale
 
 /**
- * Layar utama RFile: pembuka singkat, lalu empat tab (Beranda, Jaringan, Kirim Cepat, Pengaturan).
+ * Layar utama RFile: pembuka singkat, lalu tiga tab (Beranda, Jaringan, Pengaturan). Aksi Kirim Cepat ada di Beranda.
  * Beranda menampilkan pemakaian penyimpanan, kategori berkas, dan pintasan ke Analisis dan Brankas.
  */
 class BerandaActivity : DasarActivity(), IndeksPenyimpanan.Pantau {
@@ -33,8 +33,7 @@ class BerandaActivity : DasarActivity(), IndeksPenyimpanan.Pantau {
         private const val BATAS_BESAR = 100L * 1024 * 1024
         private const val TAB_BERANDA = 0
         private const val TAB_JARINGAN = 1
-        private const val TAB_KIRIM = 2
-        private const val TAB_PENGATURAN = 3
+        private const val TAB_PENGATURAN = 2
 
         @Volatile private var splashSudahTampil = false
         @Volatile private var tabTerakhir = TAB_BERANDA
@@ -50,7 +49,7 @@ class BerandaActivity : DasarActivity(), IndeksPenyimpanan.Pantau {
     private val navIkon = ArrayList<ImageView>()
     private val navLabel = ArrayList<TextView>()
     private val navBilah = ArrayList<View>()
-    private val tab = arrayOfNulls<View>(4)
+    private val tab = arrayOfNulls<View>(3)
     private var tabAktif = -1
 
     // Beranda
@@ -104,9 +103,9 @@ class BerandaActivity : DasarActivity(), IndeksPenyimpanan.Pantau {
             orientation = LinearLayout.HORIZONTAL
             setPadding(0, dp(4), 0, dp(6))
         }
-        val namaNav = listOf("Beranda", "Jaringan", "Kirim Cepat", "Pengaturan")
-        val ikonNav = listOf(Ik.home, Ik.wifi, Ik.send, Ik.sliders)
-        for (i in 0 until 4) {
+        val namaNav = listOf("Beranda", "Jaringan", "Pengaturan")
+        val ikonNav = listOf(Ik.home, Ik.wifi, Ik.sliders)
+        for (i in 0 until 3) {
             val sel = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER_HORIZONTAL
@@ -130,7 +129,6 @@ class BerandaActivity : DasarActivity(), IndeksPenyimpanan.Pantau {
         akar.addView(kolomUtama, FrameLayout.LayoutParams(Ui.ISI, Ui.ISI))
         tab[TAB_BERANDA] = buatTabBeranda()
         tab[TAB_JARINGAN] = buatTabJaringan()
-        tab[TAB_KIRIM] = buatTabKirim()
         tab[TAB_PENGATURAN] = buatTabPengaturan()
         pasangTampilan(akar)
 
@@ -230,7 +228,7 @@ class BerandaActivity : DasarActivity(), IndeksPenyimpanan.Pantau {
         tabTerakhir = i
         wadahTab.removeAllViews()
         tab[i]?.let { wadahTab.addView(it, FrameLayout.LayoutParams(Ui.ISI, Ui.ISI)) }
-        for (j in 0 until 4) {
+        for (j in 0 until 3) {
             val aktif = j == i
             navBilah[j].visibility = if (aktif) View.VISIBLE else View.INVISIBLE
             val warna = if (aktif) cAksen else cTeks3
@@ -349,6 +347,28 @@ class BerandaActivity : DasarActivity(), IndeksPenyimpanan.Pantau {
         pita.addView(chevron().apply { setColorFilter(cEmas) })
         isi.addView(pita, LinearLayout.LayoutParams(Ui.ISI, Ui.BUNGKUS).apply { topMargin = dp(10) })
 
+        // Aksi cepat: dulu ada di tab Kirim Cepat, sekarang langsung di Beranda
+        val aksiCepat = listOf(
+            AksiCepat(Ik.send, "Kirim file", "Ke HP lain di sekitar") {
+                startActivity(Intent(this, PilihKirimActivity::class.java))
+            },
+            AksiCepat(Ik.download, "Terima file", "Berkas masuk ke folder tujuan") {
+                startActivity(Intent(this, MainActivity::class.java).putExtra(MainActivity.EXTRA_AKSI, MainActivity.AKSI_TERIMA))
+            },
+            AksiCepat(Ik.archive, "Cadangkan aplikasi", "Simpan APK aplikasi terpasang") {
+                startActivity(Intent(this, MainActivity::class.java).putExtra(MainActivity.EXTRA_HALAMAN, 0))
+            },
+            AksiCepat(Ik.paket, "Pasang APK", "Pilih .apk lalu pasang") {
+                startActivity(Intent(this, PilihBerkasActivity::class.java).putExtra(PilihBerkasActivity.EXTRA_PASANG, true))
+            },
+        )
+        isi.addView(label("Aksi cepat"))
+        for (pasang in aksiCepat.chunked(2)) {
+            val baris = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            for (a in pasang) baris.addView(tileAksi(a), LinearLayout.LayoutParams(0, Ui.BUNGKUS, 1f).apply { setMargins(dp(4), dp(4), dp(4), dp(4)) })
+            isi.addView(baris, LinearLayout.LayoutParams(Ui.ISI, Ui.BUNGKUS).apply { setMargins(-dp(4), 0, -dp(4), 0) })
+        }
+
         // Kartu SD dan USB, hanya kalau ada
         wadahVolume = kolom()
         isi.addView(wadahVolume, LinearLayout.LayoutParams(Ui.ISI, Ui.BUNGKUS))
@@ -406,6 +426,29 @@ class BerandaActivity : DasarActivity(), IndeksPenyimpanan.Pantau {
         val jumlah = Ui.teks(this, "…", 12f, cTeks2, satuBaris = true)
         teksJumlahKat[k] = jumlah
         t.addView(jumlah)
+        return t
+    }
+
+    private class AksiCepat(val ikon: Int, val judul: String, val sub: String, val aksi: () -> Unit)
+
+    private fun tileAksi(a: AksiCepat): View {
+        val t = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(12), dp(12), dp(12), dp(12))
+            background = Ui.panel(this@BerandaActivity, cPanel, cGaris, 10)
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { a.aksi() }
+        }
+        t.addView(Ui.ikon(this, a.ikon, 22, cAksen))
+        val tengah = kolom()
+        tengah.addView(Ui.teks(this, a.judul, 14f, cTeks, tebal = true, satuBaris = true))
+        tengah.addView(
+            Ui.teks(this, a.sub, 11.5f, cTeks2).apply { setLineSpacing(0f, 1.05f) },
+            LinearLayout.LayoutParams(Ui.ISI, Ui.BUNGKUS).apply { topMargin = dp(2) },
+        )
+        t.addView(tengah, LinearLayout.LayoutParams(0, Ui.BUNGKUS, 1f).apply { marginStart = dp(8) })
         return t
     }
 
@@ -618,37 +661,6 @@ class BerandaActivity : DasarActivity(), IndeksPenyimpanan.Pantau {
                 },
             ),
         )
-    }
-
-    // =====================================================================================
-    // Kirim Cepat
-    // =====================================================================================
-
-    private fun buatTabKirim(): View {
-        val gulung = ScrollView(this)
-        val isi = kolom().apply { setPadding(dp(16), dp(4), dp(16), dp(24)) }
-        isi.addView(judulTab("Kirim Cepat"), LinearLayout.LayoutParams(Ui.ISI, Ui.BUNGKUS))
-        isi.addView(
-            Ui.teks(this, "Kirim dan terima berkas antar HP yang ada di sekitar, tanpa kabel.", 13f, cTeks2).apply { setLineSpacing(0f, 1.15f) },
-            LinearLayout.LayoutParams(Ui.ISI, Ui.BUNGKUS).apply { bottomMargin = dp(10) },
-        )
-        fun tambah(ikon: Int, judul: String, sub: String, aksi: () -> Unit) {
-            isi.addView(barisMenu(ikon, judul, sub, chevron(), aksi = aksi), LinearLayout.LayoutParams(Ui.ISI, Ui.BUNGKUS).apply { bottomMargin = dp(8) })
-        }
-        tambah(Ik.send, "Kirim file", "Pilih berkas, lalu kirim ke HP lain di sekitar") {
-            startActivity(Intent(this, PilihKirimActivity::class.java))
-        }
-        tambah(Ik.download, "Terima file", "Buka layar penerima. Berkas masuk ke folder tujuan") {
-            startActivity(Intent(this, MainActivity::class.java).putExtra(MainActivity.EXTRA_AKSI, MainActivity.AKSI_TERIMA))
-        }
-        tambah(Ik.archive, "Cadangkan aplikasi", "Simpan file APK aplikasi yang terpasang") {
-            startActivity(Intent(this, MainActivity::class.java).putExtra(MainActivity.EXTRA_HALAMAN, 0))
-        }
-        tambah(Ik.paket, "Pasang APK", "Pilih file .apk dari penyimpanan, lalu pasang") {
-            startActivity(Intent(this, PilihBerkasActivity::class.java).putExtra(PilihBerkasActivity.EXTRA_PASANG, true))
-        }
-        gulung.addView(isi)
-        return gulung
     }
 
     // =====================================================================================
