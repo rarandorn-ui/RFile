@@ -49,11 +49,14 @@
         android:supportsRtl="true"
         android:usesCleartextTraffic="true"
         android:requestLegacyExternalStorage="true"
-        android:theme="@android:style/Theme.Material.Light.DarkActionBar">
+        android:theme="@style/Theme.Rfile">
 
+        <!-- Layar utama RFile (Beranda): pintasan peluncur dan menu utama Android TV / STB -->
         <activity
-            android:name=".MainActivity"
-            android:exported="true">
+            android:name=".BerandaActivity"
+            android:exported="true"
+            android:label="RFile"
+            android:theme="@style/Theme.Rfile">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
@@ -64,6 +67,13 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
             </intent-filter>
+        </activity>
+
+        <!-- Layar lama (Terima cepat, Cadangkan aplikasi, Folder tujuan): tampilan terang seperti sebelumnya -->
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:theme="@android:style/Theme.Material.Light.DarkActionBar">
 
             <!-- Supaya RFile muncul di menu Bagikan untuk file apa saja -->
             <intent-filter>
@@ -77,7 +87,52 @@
         <activity
             android:name=".PilihBerkasActivity"
             android:exported="false"
-            android:label="Pilih file" />
+            android:label="Pilih file"
+            android:theme="@android:style/Theme.Material.Light.DarkActionBar" />
+
+        <!-- Jelajah penyimpanan: daftar berkas, operasi, pencarian, dan kategori -->
+        <activity
+            android:name=".JelajahActivity"
+            android:exported="false"
+            android:label="Jelajah"
+            android:theme="@style/Theme.Rfile" />
+
+        <activity
+            android:name=".ArsipActivity"
+            android:exported="false"
+            android:label="Arsip"
+            android:theme="@style/Theme.Rfile" />
+
+        <activity
+            android:name=".PenampilActivity"
+            android:exported="false"
+            android:label="Penampil"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden"
+            android:theme="@style/Theme.Rfile" />
+
+        <activity
+            android:name=".BrankasActivity"
+            android:exported="false"
+            android:label="Brankas"
+            android:theme="@style/Theme.Rfile" />
+
+        <activity
+            android:name=".AnalisisActivity"
+            android:exported="false"
+            android:label="Analisis penyimpanan"
+            android:theme="@style/Theme.Rfile" />
+
+        <activity
+            android:name=".ServerFormActivity"
+            android:exported="false"
+            android:label="Server"
+            android:theme="@style/Theme.Rfile" />
+
+        <activity
+            android:name=".JelajahServerActivity"
+            android:exported="false"
+            android:label="Jelajah server"
+            android:theme="@style/Theme.Rfile" />
 
         <service
             android:name=".SalinLayanan"
@@ -93,12 +148,14 @@
         <activity
             android:name=".KirimCepatActivity"
             android:exported="false"
-            android:label="Kirim Cepat" />
+            android:label="Kirim Cepat"
+            android:theme="@android:style/Theme.Material.Light.DarkActionBar" />
 
         <activity
             android:name=".PasangApkActivity"
             android:exported="false"
-            android:label="Pasang APK" />
+            android:label="Pasang APK"
+            android:theme="@android:style/Theme.Material.Light.DarkActionBar" />
 
         <!-- Untuk membagikan file ke aplikasi lain dengan aman -->
         <provider

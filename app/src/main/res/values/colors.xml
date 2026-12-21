@@ -1,4 +1,31 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="ic_launcher_background">#111111</color>
+    <!-- Palet RFile (terang). Versi gelap ada di values-night/colors.xml -->
+    <color name="rf_bg">#E9F0F8</color>
+    <color name="rf_panel">#FFFFFF</color>
+    <color name="rf_panel2">#F2F6FB</color>
+    <color name="rf_line">#CBD9EA</color>
+    <color name="rf_track">#DCE6F2</color>
+    <color name="rf_grid">#12086E9F</color>
+    <color name="rf_topglow">#1F0891C8</color>
+    <color name="rf_tx">#0A1A2B</color>
+    <color name="rf_tx2">#4F657F</color>
+    <color name="rf_tx3">#8CA0B6</color>
+    <color name="rf_acc">#0789C2</color>
+    <color name="rf_accsoft">#D5EDF8</color>
+    <color name="rf_onacc">#FFFFFF</color>
+    <color name="rf_gold">#C97300</color>
+    <color name="rf_goldsoft">#FBEBD1</color>
+    <color name="rf_red">#D42A44</color>
+    <color name="rf_redsoft">#FADCE1</color>
+    <color name="rf_ok">#15803D</color>
+    <color name="rf_dim">#610A1A2B</color>
+    <color name="rf_c_gambar">#E0405A</color>
+    <color name="rf_c_video">#7547D6</color>
+    <color name="rf_c_musik">#D98200</color>
+    <color name="rf_c_dokumen">#1788D0</color>
+    <color name="rf_c_arsip">#0E9C8B</color>
+    <color name="rf_c_apk">#2A9A4B</color>
+    <color name="rf_c_lain">#7890AA</color>
+    <color name="ic_launcher_background">#0A111C</color>
 </resources>

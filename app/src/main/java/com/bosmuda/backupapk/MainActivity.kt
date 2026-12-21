@@ -225,7 +225,10 @@ class MainActivity : ComponentActivity() {
         }
 
         // Pertama kali dibuka: folder tujuan ditanyakan sekali. Setelah itu langsung dipakai.
-        if (masuk.isEmpty() && folderAktif() == null) main.post { tanyaFolderTujuan() }
+        // Dibuka dari Beranda (ada halaman atau aksi): tidak perlu tanya folder dua kali.
+        // Terima Cepat menanyakan folder sendiri, Cadangkan memakai folder otomatis, dan Pengaturan punya pilihan folder.
+        val dariBeranda = intent?.hasExtra(EXTRA_HALAMAN) == true || intent?.getStringExtra(EXTRA_AKSI) != null
+        if (masuk.isEmpty() && !dariBeranda && folderAktif() == null) main.post { tanyaFolderTujuan() }
 
         // Android 13 ke atas: izin notifikasi supaya notifikasi progres salin bisa tampil
         if (Build.VERSION.SDK_INT >= 33 &&
@@ -235,6 +238,10 @@ class MainActivity : ComponentActivity() {
         }
 
         muatDaftarAplikasi()
+
+        // Dari layar Beranda: buka halaman tertentu, atau langsung Terima Cepat
+        if (intent?.hasExtra(EXTRA_HALAMAN) == true) tampilkanHalaman(intent.getIntExtra(EXTRA_HALAMAN, 0))
+        if (intent?.getStringExtra(EXTRA_AKSI) == AKSI_TERIMA) main.post { terimaCepat() }
     }
 
     private val izinNotifikasi = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
@@ -739,5 +746,12 @@ class MainActivity : ComponentActivity() {
         private const val KUNCI_INTERNAL = "folder_internal"
         private const val KUNCI_SD = "folder_sd"
         private const val LINK_DUKUNG = "https://saweria.co/RizkyAhmad9"
+
+        /** Extra dari layar Beranda: nomor halaman yang langsung dibuka (0 aplikasi, 1 kirim, 2 pengaturan). */
+        const val EXTRA_HALAMAN = "halaman"
+
+        /** Extra dari layar Beranda: aksi langsung. */
+        const val EXTRA_AKSI = "aksi"
+        const val AKSI_TERIMA = "terima"
     }
 }

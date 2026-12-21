@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Tema RFile terang. Versi gelap ada di values-night/themes.xml -->
+    <style name="Theme.Rfile" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/rf_bg</item>
+        <item name="android:colorBackground">@color/rf_bg</item>
+        <item name="android:colorAccent">@color/rf_acc</item>
+        <item name="android:colorPrimary">@color/rf_panel</item>
+        <item name="android:colorPrimaryDark">@color/rf_bg</item>
+        <item name="android:textColorPrimary">@color/rf_tx</item>
+        <item name="android:textColorSecondary">@color/rf_tx2</item>
+        <item name="android:textColorHint">@color/rf_tx3</item>
+        <item name="android:statusBarColor">@color/rf_bg</item>
+        <item name="android:navigationBarColor">@color/rf_panel</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+        <item name="android:alertDialogTheme">@style/Theme.Rfile.Dialog</item>
+    </style>
+
+    <style name="Theme.Rfile.Dialog" parent="android:Theme.Material.Light.Dialog.Alert">
+        <item name="android:colorBackground">@color/rf_panel</item>
+        <item name="android:textColorPrimary">@color/rf_tx</item>
+        <item name="android:textColorSecondary">@color/rf_tx2</item>
+        <item name="android:colorAccent">@color/rf_acc</item>
+        <item name="android:windowBackground">@color/rf_panel</item>
+    </style>
+</resources>

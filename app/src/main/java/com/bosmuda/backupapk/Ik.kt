@@ -1,0 +1,64 @@
+package com.bosmuda.backupapk
+
+/** Daftar ikon garis (res/drawable/ik_*.xml). Dibuat otomatis dari data ikon desain. */
+object Ik {
+    val alert: Int = R.drawable.ik_alert
+    val archive: Int = R.drawable.ik_archive
+    val back: Int = R.drawable.ik_back
+    val bksp: Int = R.drawable.ik_bksp
+    val chart: Int = R.drawable.ik_chart
+    val check: Int = R.drawable.ik_check
+    val chev: Int = R.drawable.ik_chev
+    val chevdown: Int = R.drawable.ik_chevdown
+    val cloud: Int = R.drawable.ik_cloud
+    val copy: Int = R.drawable.ik_copy
+    val doc: Int = R.drawable.ik_doc
+    val download: Int = R.drawable.ik_download
+    val edit: Int = R.drawable.ik_edit
+    val eye: Int = R.drawable.ik_eye
+    val file: Int = R.drawable.ik_file
+    val finger: Int = R.drawable.ik_finger
+    val folder: Int = R.drawable.ik_folder
+    val folderplus: Int = R.drawable.ik_folderplus
+    val full: Int = R.drawable.ik_full
+    val hdd: Int = R.drawable.ik_hdd
+    val heart: Int = R.drawable.ik_heart
+    val home: Int = R.drawable.ik_home
+    val image: Int = R.drawable.ik_image
+    val info: Int = R.drawable.ik_info
+    val list: Int = R.drawable.ik_list
+    val lock: Int = R.drawable.ik_lock
+    val moon: Int = R.drawable.ik_moon
+    val more: Int = R.drawable.ik_more
+    val music: Int = R.drawable.ik_music
+    val paket: Int = R.drawable.ik_package
+    val pause: Int = R.drawable.ik_pause
+    val phone: Int = R.drawable.ik_phone
+    val play: Int = R.drawable.ik_play
+    val plug: Int = R.drawable.ik_plug
+    val plus: Int = R.drawable.ik_plus
+    val qr: Int = R.drawable.ik_qr
+    val refresh: Int = R.drawable.ik_refresh
+    val restore: Int = R.drawable.ik_restore
+    val scissors: Int = R.drawable.ik_scissors
+    val sd: Int = R.drawable.ik_sd
+    val search: Int = R.drawable.ik_search
+    val sel: Int = R.drawable.ik_sel
+    val send: Int = R.drawable.ik_send
+    val server: Int = R.drawable.ik_server
+    val share: Int = R.drawable.ik_share
+    val shield: Int = R.drawable.ik_shield
+    val skb: Int = R.drawable.ik_skb
+    val skf: Int = R.drawable.ik_skf
+    val sliders: Int = R.drawable.ik_sliders
+    val sort: Int = R.drawable.ik_sort
+    val spark: Int = R.drawable.ik_spark
+    val tel: Int = R.drawable.ik_tel
+    val trash: Int = R.drawable.ik_trash
+    val unlock: Int = R.drawable.ik_unlock
+    val upload: Int = R.drawable.ik_upload
+    val user: Int = R.drawable.ik_user
+    val video: Int = R.drawable.ik_video
+    val wifi: Int = R.drawable.ik_wifi
+    val x: Int = R.drawable.ik_x
+}

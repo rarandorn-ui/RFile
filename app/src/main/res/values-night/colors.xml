@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Palet RFile (gelap) -->
+    <color name="rf_bg">#060A11</color>
+    <color name="rf_panel">#0B1420</color>
+    <color name="rf_panel2">#101C2D</color>
+    <color name="rf_line">#1B2B42</color>
+    <color name="rf_track">#15233A</color>
+    <color name="rf_grid">#0E3DE0FF</color>
+    <color name="rf_topglow">#213DE0FF</color>
+    <color name="rf_tx">#E8F4FF</color>
+    <color name="rf_tx2">#8CA0BA</color>
+    <color name="rf_tx3">#566B86</color>
+    <color name="rf_acc">#3DE0FF</color>
+    <color name="rf_accsoft">#0A2A3A</color>
+    <color name="rf_onacc">#031018</color>
+    <color name="rf_gold">#FFB84D</color>
+    <color name="rf_goldsoft">#2A1E0A</color>
+    <color name="rf_red">#FF5468</color>
+    <color name="rf_redsoft">#2B0F16</color>
+    <color name="rf_ok">#4ADE80</color>
+    <color name="rf_dim">#AD02060C</color>
+    <color name="rf_c_gambar">#FF7A8A</color>
+    <color name="rf_c_video">#A78BFA</color>
+    <color name="rf_c_musik">#FFB84D</color>
+    <color name="rf_c_dokumen">#5CC8FF</color>
+    <color name="rf_c_arsip">#5EEAD4</color>
+    <color name="rf_c_apk">#86EFAC</color>
+    <color name="rf_c_lain">#5B7390</color>
+</resources>

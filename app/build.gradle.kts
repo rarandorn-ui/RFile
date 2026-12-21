@@ -45,4 +45,19 @@ dependencies {
     implementation("com.google.zxing:core:3.5.3")
     // Gabung aplikasi terpisah (split) jadi satu .apk: APKEditor (REAndroid, Apache-2.0)
     implementation(files("libs/ARSCLib.jar", "libs/JCommand.jar", "libs/apksig.jar"))
+
+    // ── Arsip: ekstrak dan buat ZIP (termasuk ZIP AES), 7z, TAR, GZIP, BZ2, XZ, RAR ──
+    implementation("net.lingala.zip4j:zip4j:2.11.5")
+    implementation("org.apache.commons:commons-compress:1.26.2")
+    implementation("org.tukaani:xz:1.9")
+    implementation("com.github.junrar:junrar:7.5.5")
+    implementation("org.slf4j:slf4j-api:1.7.36")
+    implementation("org.slf4j:slf4j-nop:1.7.36")
+
+    // ── Akses jaringan: SFTP (JSch), FTP/FTPS (Commons Net), SMB (jcifs-ng) ──
+    // WebDAV memakai klien HTTP buatan sendiri, jadi tidak perlu OkHttp.
+    implementation("com.github.mwiede:jsch:0.2.20")
+    implementation("commons-net:commons-net:3.11.1")
+    implementation("eu.agno3.jcifs:jcifs-ng:2.1.10")
+    implementation("org.bouncycastle:bcprov-jdk18on:1.78.1") // dipakai jcifs-ng untuk NTLM/SMB
 }

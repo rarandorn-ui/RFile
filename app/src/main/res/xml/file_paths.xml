@@ -2,4 +2,12 @@
 <paths>
     <!-- Folder sementara untuk berkas yang dikirim lewat menu Bagikan -->
     <cache-path name="kirim" path="kirim/" />
+    <!-- Pratinjau gambar dan video yang dibuat sementara -->
+    <cache-path name="pratinjau" path="pratinjau/" />
+    <!-- Berkas brankas yang sedang dibuka sementara (dihapus saat brankas dikunci) -->
+    <cache-path name="brankas" path="brankas_tmp/" />
+    <!-- Berkas dari server jauh yang diunduh sementara untuk dibuka -->
+    <cache-path name="jauh" path="jauh/" />
+    <!-- Berkas di penyimpanan mana pun yang dibuka dengan aplikasi lain (Jelajah, Penampil) -->
+    <root-path name="root" path="" />
 </paths>

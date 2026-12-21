@@ -17,3 +17,7 @@ app/build/
 .idea/
 *.iml
 .DS_Store
+
+# Kunci tanda tangan APK (per HP, tidak boleh masuk repo)
+*.pk8
+rfile_kunci*
