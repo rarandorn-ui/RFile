@@ -72,6 +72,10 @@ class BerandaActivity : DasarActivity(), IndeksPenyimpanan.Pantau {
     // Jaringan
     private lateinit var wadahServer: LinearLayout
     private lateinit var teksKosongServer: TextView
+    private var statusDrive: TextView? = null
+    private val formSambungDrive = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        segarStatusDrive()
+    }
     private val formServer = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         segarJaringan()
     }
@@ -150,6 +154,7 @@ class BerandaActivity : DasarActivity(), IndeksPenyimpanan.Pantau {
     override fun onResume() {
         super.onResume()
         perbaruiSapa()
+        segarStatusDrive()
         IndeksPenyimpanan.pasang(this)
         if (Penyimpanan.punyaAkses(this)) IndeksPenyimpanan.mulai(this)
         if (tabAktif == TAB_BERANDA) perbaruiBeranda()
@@ -657,7 +662,10 @@ class BerandaActivity : DasarActivity(), IndeksPenyimpanan.Pantau {
         isi.addView(label("Penyimpanan awan"))
         for (pasang in listOf(listOf("Google Drive", "Dropbox"), listOf("OneDrive", "Box"))) {
             val baris = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-            for (nama in pasang) baris.addView(tileAwan(nama), LinearLayout.LayoutParams(0, Ui.BUNGKUS, 1f).apply { setMargins(dp(4), dp(4), dp(4), dp(4)) })
+            for (nama in pasang) {
+                val tile = if (nama == "Google Drive") tileDrive() else tileAwan(nama)
+                baris.addView(tile, LinearLayout.LayoutParams(0, Ui.BUNGKUS, 1f).apply { setMargins(dp(4), dp(4), dp(4), dp(4)) })
+            }
             isi.addView(baris, LinearLayout.LayoutParams(Ui.ISI, Ui.BUNGKUS).apply { setMargins(-dp(4), 0, -dp(4), 0) })
         }
 
@@ -677,6 +685,36 @@ class BerandaActivity : DasarActivity(), IndeksPenyimpanan.Pantau {
             FrameLayout.LayoutParams(dp(58), dp(58), Gravity.BOTTOM or Gravity.END).apply { marginEnd = dp(18); bottomMargin = dp(18) },
         )
         return frame
+    }
+
+    /** Tile Google Drive: membuka layar sambung, dan menampilkan akun yang tersambung. */
+    private fun tileDrive(): View {
+        val t = kolom().apply {
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+            background = Ui.panel(this@BerandaActivity, cPanel, cGaris, 10)
+            isClickable = true
+            isFocusable = true
+            setOnClickListener {
+                formSambungDrive.launch(Intent(this@BerandaActivity, SambungDriveActivity::class.java))
+            }
+        }
+        t.addView(Ui.ikon(this, Ik.cloud, 24, cAksen))
+        t.addView(Ui.teks(this, "Google Drive", 14.5f, cTeks, tebal = true, satuBaris = true).apply { setPadding(0, dp(10), 0, 0) })
+        statusDrive = Ui.teks(this, "Belum tersambung", 12.5f, cTeks3, satuBaris = true)
+        t.addView(statusDrive)
+        return t
+    }
+
+    private fun segarStatusDrive() {
+        val tv = statusDrive ?: return
+        val email = DriveAkun.emailTersambung(this)
+        if (email != null) {
+            tv.text = "Tersambung · $email"
+            tv.setTextColor(cHijau)
+        } else {
+            tv.text = "Belum tersambung"
+            tv.setTextColor(cTeks3)
+        }
     }
 
     private fun tileAwan(nama: String): View {

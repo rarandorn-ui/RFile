@@ -123,6 +123,12 @@
             android:theme="@style/Theme.Rfile" />
 
         <activity
+            android:name=".SambungDriveActivity"
+            android:exported="false"
+            android:label="Google Drive"
+            android:theme="@style/Theme.Rfile" />
+
+        <activity
             android:name=".ServerFormActivity"
             android:exported="false"
             android:label="Server"
