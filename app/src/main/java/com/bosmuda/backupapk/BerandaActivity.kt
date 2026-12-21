@@ -4,15 +4,20 @@ import android.animation.ValueAnimator
 import android.app.AlertDialog
 import android.content.Intent
 import android.graphics.drawable.GradientDrawable
+import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
 import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.PopupWindow
 import android.widget.ScrollView
 import android.widget.TextView
 import androidx.activity.result.contract.ActivityResultContracts
@@ -92,7 +97,9 @@ class BerandaActivity : DasarActivity(), IndeksPenyimpanan.Pantau {
         kolomJudul.addView(sapa)
         kepala.addView(kolomJudul, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(10) })
         kepala.addView(Ui.tombolIkon(this, Ik.search, cTeks) { startActivity(JelajahActivity.cari(this)) }, LinearLayout.LayoutParams(dp(46), dp(46)))
-        kepala.addView(Ui.tombolIkon(this, Ik.more, cTeks) { pilihTab(TAB_PENGATURAN) }, LinearLayout.LayoutParams(dp(46), dp(46)))
+        val tombolMenuBaru = Ui.tombolIkon(this, Ik.more, cTeks) { tampilMenu() }
+        tombolMenu = tombolMenuBaru
+        kepala.addView(tombolMenuBaru, LinearLayout.LayoutParams(dp(46), dp(46)))
         kolomUtama.addView(kepala, LinearLayout.LayoutParams(Ui.ISI, Ui.BUNGKUS))
 
         wadahTab = FrameLayout(this)
@@ -151,6 +158,7 @@ class BerandaActivity : DasarActivity(), IndeksPenyimpanan.Pantau {
 
     override fun onPause() {
         super.onPause()
+        menuTerbuka?.dismiss()
         IndeksPenyimpanan.lepas(this)
     }
 
@@ -279,6 +287,104 @@ class BerandaActivity : DasarActivity(), IndeksPenyimpanan.Pantau {
         b.addView(tengah, LinearLayout.LayoutParams(0, Ui.BUNGKUS, 1f).apply { marginStart = dp(12) })
         kanan?.let { b.addView(it) }
         return b
+    }
+
+    // =====================================================================================
+    // Menu ⋮ di header (sama di semua tab)
+    // =====================================================================================
+
+    private var tombolMenu: View? = null
+    private var menuTerbuka: PopupWindow? = null
+
+    private fun tampilMenu() {
+        val jangkar = tombolMenu ?: return
+        menuTerbuka?.dismiss()
+        val lebar = dp(260)
+        val isi = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(6), dp(6), dp(6), dp(6))
+            background = Ui.panel(this@BerandaActivity, cPanel, cAksen, 12)
+        }
+        val popup = PopupWindow(isi, lebar, ViewGroup.LayoutParams.WRAP_CONTENT, true)
+        popup.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        popup.isOutsideTouchable = true
+        popup.elevation = dpf(8f)
+        popup.setOnDismissListener { if (menuTerbuka === popup) menuTerbuka = null }
+        menuTerbuka = popup
+
+        fun baris(ikon: Int, judul: String, sub: String?, aktif: Boolean = false, aksi: () -> Unit) {
+            val b = LinearLayout(this@BerandaActivity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(8), dp(9), dp(10), dp(9))
+                val tekan = TypedValue()
+                this@BerandaActivity.theme.resolveAttribute(android.R.attr.selectableItemBackground, tekan, true)
+                setBackgroundResource(tekan.resourceId)
+                isClickable = true
+                isFocusable = true
+                setOnClickListener {
+                    popup.dismiss()
+                    aksi()
+                }
+            }
+            val warnaKotak = if (aktif) cAksen else cAksenLembut
+            val kotak = FrameLayout(this@BerandaActivity).apply {
+                background = Ui.panel(this@BerandaActivity, warnaKotak, warnaKotak, 7)
+                addView(
+                    Ui.ikon(this@BerandaActivity, if (aktif) Ik.check else ikon, 18, if (aktif) cDiAksen else cAksen),
+                    FrameLayout.LayoutParams(dp(18), dp(18), Gravity.CENTER),
+                )
+            }
+            val tengah = LinearLayout(this@BerandaActivity).apply { orientation = LinearLayout.VERTICAL }
+            tengah.addView(Ui.teks(this@BerandaActivity, judul, 15f, if (aktif) cAksen else cTeks, satuBaris = true))
+            if (sub != null) {
+                tengah.addView(
+                    Ui.teks(this@BerandaActivity, sub, 12.5f, cTeks2, satuBaris = true),
+                    LinearLayout.LayoutParams(Ui.ISI, Ui.BUNGKUS).apply { topMargin = dp(2) },
+                )
+            }
+            b.addView(kotak, LinearLayout.LayoutParams(dp(34), dp(34)))
+            b.addView(tengah, LinearLayout.LayoutParams(0, Ui.BUNGKUS, 1f).apply { marginStart = dp(12) })
+            isi.addView(b, LinearLayout.LayoutParams(Ui.ISI, Ui.BUNGKUS))
+        }
+
+        baris(Ik.search, "Cari berkas", "Cari di semua penyimpanan") {
+            startActivity(JelajahActivity.cari(this))
+        }
+        val diPengaturan = tabAktif == TAB_PENGATURAN
+        baris(
+            Ik.sliders,
+            "Pengaturan",
+            if (diPengaturan) "Sedang dibuka" else "Tema, nama HP, folder tujuan",
+            aktif = diPengaturan,
+        ) {
+            pilihTab(TAB_PENGATURAN)
+        }
+        isi.addView(
+            View(this).apply { setBackgroundColor(cGaris) },
+            LinearLayout.LayoutParams(Ui.ISI, dp(1)).apply { setMargins(dp(10), dp(6), dp(10), dp(6)) },
+        )
+        baris(Ik.heart, "Dukung pengembang", null) { bukaDukungPengembang() }
+        baris(Ik.info, "Tentang RFile", "Versi ${versiAplikasi()}") { tampilTentang() }
+
+        // Rata kanan dengan tombol ⋮, tepat di bawah header.
+        popup.showAsDropDown(jangkar, jangkar.width - lebar, dp(4))
+    }
+
+    private fun bukaDukungPengembang() {
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(LINK_DUKUNG)))
+        } catch (e: Exception) {
+            Ui.toast(this, "Tidak ada browser untuk membuka link")
+        }
+    }
+
+    private fun tampilTentang() {
+        AlertDialog.Builder(this)
+            .setTitle("Tentang RFile")
+            .setMessage("RFile ${versiAplikasi()}")
+            .setPositiveButton("Tutup", null)
+            .show()
     }
 
     private fun chevron(): ImageView = Ui.ikon(this, Ik.chev, 18, cTeks2).apply {
@@ -708,11 +814,7 @@ class BerandaActivity : DasarActivity(), IndeksPenyimpanan.Pantau {
         isi.addView(label("Lainnya"))
         isi.addView(
             barisMenu(Ik.heart, "Dukung pengembang", "Traktir kopi lewat Saweria", chevron(), warnaIkon = cEmas, aksi = {
-                try {
-                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(LINK_DUKUNG)))
-                } catch (e: Exception) {
-                    Ui.toast(this, "Tidak ada browser untuk membuka link")
-                }
+                bukaDukungPengembang()
             }),
             LinearLayout.LayoutParams(Ui.ISI, Ui.BUNGKUS),
         )
