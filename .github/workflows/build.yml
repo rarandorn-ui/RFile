@@ -9,6 +9,10 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+    env:
+      RFILE_STORE_PASS: ${{ secrets.RFILE_STORE_PASS }}
+      RFILE_KEY_ALIAS: ${{ secrets.RFILE_KEY_ALIAS }}
+      RFILE_KEY_PASS: ${{ secrets.RFILE_KEY_PASS }}
     steps:
       - name: Ambil kode
         uses: actions/checkout@v4
@@ -24,8 +28,23 @@ jobs:
         with:
           gradle-version: '8.9'
 
+      - name: Siapkan kunci rilis tetap
+        env:
+          KEYSTORE_B64: ${{ secrets.RFILE_KEYSTORE_B64 }}
+        run: |
+          if [ -z "$KEYSTORE_B64" ]; then
+            echo "Secret kunci rilis belum ada, build memakai kunci debug bawaan."
+            exit 0
+          fi
+          echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/rfile-release.jks"
+          echo "RFILE_KEYSTORE_PATH=$RUNNER_TEMP/rfile-release.jks" >> "$GITHUB_ENV"
+
       - name: Build APK debug
         run: gradle :app:assembleDebug --no-daemon
+
+      - name: Hapus kunci rilis sementara
+        if: always()
+        run: rm -f "$RUNNER_TEMP/rfile-release.jks"
 
       - name: Simpan APK
         uses: actions/upload-artifact@v4

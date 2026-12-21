@@ -17,7 +17,25 @@ android {
         versionName = "1.0"
     }
 
+    // Kunci rilis tetap dari GitHub Secrets (lihat .github/workflows/build.yml).
+    // Kalau variabel ini tidak ada (build lokal), build memakai kunci debug bawaan.
+    val kunciRilis = System.getenv("RFILE_KEYSTORE_PATH")?.takeIf { it.isNotBlank() }
+
+    signingConfigs {
+        if (kunciRilis != null) {
+            create("rilis") {
+                storeFile = file(kunciRilis)
+                storePassword = System.getenv("RFILE_STORE_PASS")
+                keyAlias = System.getenv("RFILE_KEY_ALIAS")
+                keyPassword = System.getenv("RFILE_KEY_PASS")
+            }
+        }
+    }
+
     buildTypes {
+        getByName("debug") {
+            if (kunciRilis != null) signingConfig = signingConfigs.getByName("rilis")
+        }
         release {
             isMinifyEnabled = false
         }
