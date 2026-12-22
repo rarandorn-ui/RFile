@@ -1,8 +1,11 @@
 package com.bosmuda.backupapk
 
+import android.content.res.ColorStateList
 import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
+import android.net.Uri
 import android.os.Bundle
+import android.provider.OpenableColumns
 import android.text.SpannableStringBuilder
 import android.text.Spanned
 import android.text.TextUtils
@@ -14,16 +17,20 @@ import android.view.ViewGroup
 import android.widget.BaseAdapter
 import android.widget.LinearLayout
 import android.widget.ListView
+import android.widget.ProgressBar
 import android.widget.TextView
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import com.google.android.gms.auth.api.signin.GoogleSignIn
 import com.google.android.gms.common.api.ApiException
+import java.io.File
+import java.io.IOException
 import java.util.Locale
 
 /**
  * Menjelajah isi Google Drive: daftar folder dan berkas, masuk ke folder, dan kembali naik.
- * Tahap ini hanya menampilkan. Unduh dan unggah belum tersedia.
+ * Bisa unggah dari HP, unduh ke HP, buat folder, dan pindah ke Sampah Drive.
+ * Ganti nama dan pindah folder belum tersedia di tahap ini.
  */
 class DriveJelajahActivity : DasarActivity() {
 
@@ -36,8 +43,17 @@ class DriveJelajahActivity : DasarActivity() {
     private var isi: List<BerkasDrive> = emptyList()
     private var nomorMuat = 0
 
+    /** Hanya satu tugas unggah, unduh, atau buat folder yang berjalan dalam satu waktu. */
+    @Volatile private var tugasAktif = false
+    @Volatile private var batalTugas = false
+
     private lateinit var kepala: KepalaLayar
     private lateinit var jalurView: TextView
+    private lateinit var kartuKerja: LinearLayout
+    private lateinit var kartuNama: TextView
+    private lateinit var kartuSub: TextView
+    private lateinit var kartuBar: ProgressBar
+    private lateinit var aksiBar: LinearLayout
     private lateinit var pesanBox: LinearLayout
     private lateinit var daftar: ListView
 
@@ -46,6 +62,10 @@ class DriveJelajahActivity : DasarActivity() {
             GoogleSignIn.getSignedInAccountFromIntent(hasil.data).getResult(ApiException::class.java)
         }.getOrNull()?.email?.let { DriveAkun.simpan(this, it) }
         muat()
+    }
+
+    private val pilihBerkas = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isNotEmpty()) mulaiUnggah(uris)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -65,6 +85,46 @@ class DriveJelajahActivity : DasarActivity() {
         }
         akar.addView(jalurView, LinearLayout.LayoutParams(Ui.ISI, Ui.BUNGKUS))
 
+        kartuNama = Ui.teks(this, "", 13f, cTeks, tebal = true, satuBaris = true)
+        kartuSub = Ui.teks(this, "", 11.5f, cTeks2, satuBaris = true).apply { setPadding(0, dp(3), 0, 0) }
+        kartuBar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = 100
+            progressTintList = ColorStateList.valueOf(cAksen)
+            progressBackgroundTintList = ColorStateList.valueOf(cGaris)
+        }
+        kartuKerja = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+            background = Ui.panel(this@DriveJelajahActivity, cPanel, cGaris, 10)
+            visibility = View.GONE
+        }
+        kartuKerja.addView(kartuNama)
+        kartuKerja.addView(kartuSub)
+        kartuKerja.addView(kartuBar, LinearLayout.LayoutParams(Ui.ISI, dp(6)).apply { topMargin = dp(8) })
+        kartuKerja.addView(
+            Ui.tombol(this, "Batal", GayaTombol.GARIS) { batalTugas = true },
+            LinearLayout.LayoutParams(Ui.ISI, Ui.BUNGKUS).apply { topMargin = dp(10) },
+        )
+        akar.addView(kartuKerja, LinearLayout.LayoutParams(Ui.ISI, Ui.BUNGKUS).apply {
+            leftMargin = dp(14)
+            rightMargin = dp(14)
+            bottomMargin = dp(6)
+        })
+
+        aksiBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(dp(14), dp(4), dp(14), dp(10))
+        }
+        aksiBar.addView(
+            Ui.tombol(this, "Unggah", GayaTombol.UTAMA) { pilihUnggah() },
+            LinearLayout.LayoutParams(0, Ui.BUNGKUS, 1f).apply { marginEnd = dp(4) },
+        )
+        aksiBar.addView(
+            Ui.tombol(this, "Folder baru", GayaTombol.GARIS) { tanyaFolderBaru() },
+            LinearLayout.LayoutParams(0, Ui.BUNGKUS, 1f).apply { marginStart = dp(4) },
+        )
+        akar.addView(aksiBar, LinearLayout.LayoutParams(Ui.ISI, Ui.BUNGKUS))
+
         pesanBox = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
@@ -79,11 +139,15 @@ class DriveJelajahActivity : DasarActivity() {
             visibility = View.GONE
             adapter = Daftar()
             setOnItemClickListener { _, _, posisi, _ -> bukaBaris(isi[posisi]) }
+            setOnItemLongClickListener { _, _, posisi, _ ->
+                tampilMenu(isi[posisi])
+                true
+            }
         }
         akar.addView(daftar, LinearLayout.LayoutParams(Ui.ISI, 0, 1f))
 
         akar.addView(
-            Ui.teks(this, "Unduh dan unggah belum tersedia di tahap ini.", 11.5f, cTeks3).apply {
+            Ui.teks(this, "Ganti nama dan pindah folder belum tersedia di tahap ini.", 11.5f, cTeks3).apply {
                 gravity = Gravity.CENTER
                 setPadding(dp(16), dp(8), dp(16), dp(12))
             },
@@ -102,8 +166,9 @@ class DriveJelajahActivity : DasarActivity() {
         muat()
     }
 
-    /** Naik satu tingkat. Di Drive saya, layar ditutup. */
+    /** Naik satu tingkat. Di Drive saya, layar ditutup. Ditahan selama ada tugas yang berjalan. */
     private fun naik() {
+        if (tugasMasihJalan()) return
         if (tumpukan.size <= 1) {
             finish()
             return
@@ -112,11 +177,18 @@ class DriveJelajahActivity : DasarActivity() {
         muat()
     }
 
+    /** True kalau ada tugas yang masih berjalan. Pengguna diberi tahu supaya tidak keluar di tengah tugas. */
+    private fun tugasMasihJalan(): Boolean {
+        if (tugasAktif) Ui.toast(this, "Tunggu tugas selesai, atau tekan Batal dulu.")
+        return tugasAktif
+    }
+
     /** Memuat isi folder yang sedang dibuka di latar belakang. Hasil yang sudah basi dibuang. */
     private fun muat() {
         val nomor = ++nomorMuat
         val induk = tumpukan.last().id
         perbaruiJalur()
+        aksiBar.visibility = View.VISIBLE
         tampilPesan("Memuat daftar file", "Mohon tunggu sebentar.", emptyList())
         Thread {
             val hasil = runCatching { DriveApi.daftarIsi(this@DriveJelajahActivity, induk) }
@@ -139,7 +211,7 @@ class DriveJelajahActivity : DasarActivity() {
         val sub = if (tumpukan.size == 1) "Akun tersambung" else "${tumpukan.last().nama} · ${formatAngka(isi.size)} item"
         kepala.sub.text = sub
         if (isi.isEmpty()) {
-            tampilPesan("Folder ini kosong", "Belum ada file atau folder di sini.", emptyList())
+            tampilPesan("Folder ini kosong", "Belum ada file atau folder di sini. Pakai tombol Unggah atau Folder baru.", emptyList())
             return
         }
         pesanBox.visibility = View.GONE
@@ -150,6 +222,7 @@ class DriveJelajahActivity : DasarActivity() {
 
     private fun tampilSesiHabis() {
         kepala.sub.text = "Belum bisa dibuka"
+        aksiBar.visibility = View.GONE
         tampilPesan(
             "Sesi Google sudah habis",
             "Daftar file tidak bisa dimuat. Sambungkan ulang akun Google untuk melanjutkan. Tidak ada kata sandi yang disimpan di RFile.",
@@ -197,14 +270,232 @@ class DriveJelajahActivity : DasarActivity() {
     }
 
     private fun bukaBaris(b: BerkasDrive) {
-        when {
-            b.isFolder -> {
-                tumpukan.add(Pijakan(b.id, b.nama))
+        if (b.isFolder) {
+            if (tugasMasihJalan()) return
+            tumpukan.add(Pijakan(b.id, b.nama))
+            muat()
+        } else {
+            tampilMenu(b)
+        }
+    }
+
+    /** Menu untuk satu berkas atau folder: unduh (berkas saja) dan pindah ke Sampah Drive. */
+    private fun tampilMenu(b: BerkasDrive) {
+        val pilihan = ArrayList<Lembar.Pilihan>()
+        if (!b.isFolder) {
+            pilihan.add(Lembar.Pilihan(Ik.download, "Unduh ke HP") { mulaiUnduh(b) })
+        }
+        pilihan.add(Lembar.Pilihan(Ik.trash, "Hapus (pindah ke Sampah Drive)", cMerah) { konfirmasiHapus(b) })
+        Lembar.menu(this, b.nama, pilihan)
+    }
+
+    private fun konfirmasiHapus(b: BerkasDrive) {
+        if (tugasMasihJalan()) return
+        val pesan = if (b.isFolder) {
+            "${b.nama} dan semua isinya akan masuk Sampah Drive. Bisa dipulihkan dari Drive selama 30 hari, lalu hilang otomatis."
+        } else {
+            "${b.nama} akan masuk Sampah Drive. Bisa dipulihkan dari Drive selama 30 hari, lalu hilang otomatis."
+        }
+        Ui.tanyaYa(this, "Pindahkan ke Sampah Drive?", pesan, "Pindahkan") { hapusItem(b) }
+    }
+
+    private fun hapusItem(b: BerkasDrive) {
+        Thread {
+            val galat = runCatching { DriveApi.pindahKeSampah(this@DriveJelajahActivity, b.id) }.exceptionOrNull()
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                if (galat == null) {
+                    Ui.toast(this, "${b.nama} dipindah ke Sampah Drive")
+                    muat()
+                } else {
+                    tanganiGalat(galat, "Gagal memindahkan ${b.nama}")
+                }
+            }
+        }.start()
+    }
+
+    private fun tanganiGalat(galat: Throwable, konteks: String) {
+        if (galat is SesiHabisException) {
+            tampilSesiHabis()
+        } else {
+            Ui.toastPanjang(this, "$konteks. ${galat.message ?: galat.javaClass.simpleName}")
+        }
+    }
+
+    private fun pilihUnggah() {
+        if (tugasMasihJalan()) return
+        pilihBerkas.launch(arrayOf("*/*"))
+    }
+
+    private fun tanyaFolderBaru() {
+        if (tugasMasihJalan()) return
+        Ui.tanyaTeks(this, "Folder baru", "", "Nama folder", "Buat") { nama -> buatFolder(nama.trim()) }
+    }
+
+    private fun buatFolder(nama: String) {
+        if (nama.isEmpty() || nama.contains('/')) {
+            Ui.toastPanjang(this, "Nama folder tidak boleh kosong atau mengandung garis miring.")
+            return
+        }
+        val induk = tumpukan.last().id
+        mulaiTugas("Membuat folder $nama")
+        Thread {
+            val hasil = runCatching { DriveApi.buatFolder(this@DriveJelajahActivity, induk, nama) }
+            runOnUiThread {
+                akhiriTugas()
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                val galat = hasil.exceptionOrNull()
+                if (galat == null) {
+                    Ui.toast(this, "Folder $nama dibuat")
+                    muat()
+                } else {
+                    tanganiGalat(galat, "Gagal membuat folder")
+                }
+            }
+        }.start()
+    }
+
+    /** Mengunggah satu atau beberapa berkas, satu per satu, ke folder yang sedang dibuka. */
+    private fun mulaiUnggah(uris: List<Uri>) {
+        if (tugasMasihJalan()) return
+        val induk = tumpukan.last().id
+        mulaiTugas("Mengunggah ${uris.size} berkas")
+        Thread {
+            var selesai = 0
+            var dibatalkan = false
+            var sesiHabis = false
+            var galat: String? = null
+            for ((i, uri) in uris.withIndex()) {
+                if (batalTugas) {
+                    dibatalkan = true
+                    break
+                }
+                try {
+                    val (nama, ukuran) = namaDanUkuran(uri)
+                    val mime = contentResolver.getType(uri) ?: "application/octet-stream"
+                    val masuk = contentResolver.openInputStream(uri) ?: throw IOException("Berkas tidak bisa dibuka.")
+                    var terakhir = -1
+                    masuk.use { s ->
+                        DriveApi.unggah(this, induk, nama, mime, ukuran, s, { terkirim, total ->
+                            val pct = if (total > 0) (terkirim * 100 / total).toInt() else 0
+                            if (pct != terakhir) {
+                                terakhir = pct
+                                val sub = if (total > 0) "${formatUkuran(terkirim)} · $pct%" else formatUkuran(terkirim)
+                                runOnUiThread { perbaruiKartu("${i + 1} dari ${uris.size}: $nama", sub, pct) }
+                            }
+                        }, { batalTugas })
+                    }
+                    selesai++
+                } catch (e: DibatalkanException) {
+                    dibatalkan = true
+                    break
+                } catch (e: SesiHabisException) {
+                    sesiHabis = true
+                    break
+                } catch (e: Exception) {
+                    galat = e.message ?: e.javaClass.simpleName
+                    break
+                }
+            }
+            val akhirGalat = galat
+            runOnUiThread {
+                akhiriTugas()
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                if (sesiHabis) {
+                    tampilSesiHabis()
+                    return@runOnUiThread
+                }
+                when {
+                    akhirGalat != null -> Ui.toastPanjang(this, "Gagal mengunggah. $akhirGalat. $selesai berkas sempat terunggah.")
+                    dibatalkan -> Ui.toastPanjang(this, "Unggah dibatalkan. $selesai berkas sempat terunggah.")
+                    else -> Ui.toast(this, "$selesai berkas berhasil diunggah")
+                }
                 muat()
             }
-            b.isFormatGoogle -> Ui.toast(this, "Format Google Docs, Sheets, dan Slides belum bisa dibuka di tahap ini.")
-            else -> Ui.toast(this, "Unduh belum tersedia di tahap ini.")
+        }.start()
+    }
+
+    /** Mengunduh satu berkas ke folder Download/RFile di HP. Google Docs, Sheets, dan Slides diekspor dulu. */
+    private fun mulaiUnduh(b: BerkasDrive) {
+        if (tugasMasihJalan()) return
+        mulaiTugas("Mengunduh ${b.nama}")
+        Thread {
+            val dir = File(folderDownloadRFile().path!!)
+            val tujuan = OperasiBerkas.namaBebas(dir, namaUnduh(b))
+            var terakhir = -1
+            var selesai = false
+            var dibatalkan = false
+            var sesiHabis = false
+            var galat: String? = null
+            try {
+                DriveApi.unduh(this, b, tujuan, { terkirim, total ->
+                    val pct = if (total > 0) (terkirim * 100 / total).toInt() else 0
+                    if (pct != terakhir) {
+                        terakhir = pct
+                        val sub = if (total > 0) "${formatUkuran(terkirim)} · $pct%" else formatUkuran(terkirim)
+                        runOnUiThread { perbaruiKartu(b.nama, sub, pct) }
+                    }
+                }, { batalTugas })
+                selesai = true
+            } catch (e: DibatalkanException) {
+                dibatalkan = true
+            } catch (e: SesiHabisException) {
+                sesiHabis = true
+            } catch (e: Exception) {
+                galat = e.message ?: e.javaClass.simpleName
+            }
+            if (!selesai) tujuan.delete()
+            val akhirGalat = galat
+            runOnUiThread {
+                akhiriTugas()
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                when {
+                    sesiHabis -> tampilSesiHabis()
+                    selesai -> Ui.toastPanjang(this, "Tersimpan di Download/RFile: ${tujuan.name}")
+                    dibatalkan -> Ui.toast(this, "Unduhan dibatalkan")
+                    else -> Ui.toastPanjang(this, "Gagal mengunduh ${b.nama}. ${akhirGalat ?: ""}")
+                }
+            }
+        }.start()
+    }
+
+    private fun namaUnduh(b: BerkasDrive): String {
+        val nama = if (b.isFormatGoogle) "${b.nama}.${DriveApi.ekspor(b.mime).second}" else b.nama
+        return nama.replace('/', '_')
+    }
+
+    private fun namaDanUkuran(uri: Uri): Pair<String, Long> {
+        var nama = "berkas"
+        var ukuran = -1L
+        contentResolver.query(uri, null, null, null, null)?.use { c ->
+            if (c.moveToFirst()) {
+                val iNama = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                val iUkuran = c.getColumnIndex(OpenableColumns.SIZE)
+                if (iNama >= 0) c.getString(iNama)?.let { nama = it }
+                if (iUkuran >= 0 && !c.isNull(iUkuran)) ukuran = c.getLong(iUkuran)
+            }
         }
+        return nama to ukuran
+    }
+
+    private fun mulaiTugas(judul: String) {
+        tugasAktif = true
+        batalTugas = false
+        kartuNama.text = judul
+        kartuSub.text = "Menyiapkan..."
+        kartuBar.progress = 0
+        kartuKerja.visibility = View.VISIBLE
+    }
+
+    private fun perbaruiKartu(nama: String, sub: String, pct: Int) {
+        kartuNama.text = nama
+        kartuSub.text = sub
+        kartuBar.progress = pct
+    }
+
+    private fun akhiriTugas() {
+        tugasAktif = false
+        kartuKerja.visibility = View.GONE
     }
 
     /** Jalur seperti "Drive saya › Foto Liburan". Folder yang sedang dibuka ditandai warna aksen. */
@@ -279,13 +570,20 @@ class DriveJelajahActivity : DasarActivity() {
 
             if (b.isFolder) {
                 baris.addView(Ui.teks(this@DriveJelajahActivity, "›", 18f, cTeks3))
+            } else {
+                baris.addView(
+                    Ui.teks(this@DriveJelajahActivity, "⋮", 18f, cTeks2).apply {
+                        setPadding(dp(10), 0, dp(2), 0)
+                        setOnClickListener { tampilMenu(b) }
+                    },
+                )
             }
             return baris
         }
 
         private fun subjudul(b: BerkasDrive): String = when {
             b.isFolder -> "Folder"
-            b.isFormatGoogle -> "Format Google, belum bisa dibuka"
+            b.isFormatGoogle -> "Format Google, diunduh sebagai file Office atau PDF"
             else -> {
                 val ukuran = b.ukuran?.let { formatUkuran(it) }
                 val tanggal = DriveApi.formatTanggal(b.diubah)
