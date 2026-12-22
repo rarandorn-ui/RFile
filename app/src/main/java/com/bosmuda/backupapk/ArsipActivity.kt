@@ -157,7 +157,7 @@ object BuatArsip {
     }
 
     private fun penjelasan(f: FormatArsip): String = when (f) {
-        FormatArsip.ZIP -> "ZIP bisa dibuka di hampir semua perangkat. Kalau diberi kata sandi, isinya dienkripsi AES-256. Kata sandi yang lupa tidak bisa dipulihkan."
+        FormatArsip.ZIP -> "ZIP paling umum dan bisa dibuka di banyak aplikasi. Kalau diberi kata sandi, isinya dienkripsi AES-256, tapi nama berkas tetap terlihat. Pengelola ZIP bawaan Windows biasanya tidak bisa membuka ZIP terenkripsi. Kata sandi yang lupa tidak bisa dipulihkan."
         FormatArsip.SEVENZ -> "7z memampatkan paling kecil, tapi lebih lambat. Belum bisa diberi kata sandi."
         FormatArsip.TAR -> "TAR hanya menggabungkan berkas tanpa memampatkan."
         FormatArsip.TARGZ -> "TAR.GZ menggabungkan lalu memampatkan. Umum di Linux. Belum bisa diberi kata sandi."
