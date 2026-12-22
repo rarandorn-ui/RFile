@@ -140,6 +140,13 @@ class JelajahActivity : DasarActivity(), IndeksPenyimpanan.Pantau {
             else -> {
                 mode = Mode.FOLDER
                 val awal = intent.getStringExtra(EXTRA_JALUR)?.let { File(it) }
+                val akarLepas = intent.getStringExtra(EXTRA_AKAR_LEPAS)
+                // Kartu SD/USB dari Beranda: kalau kartunya sudah tidak terpasang, jangan diam-diam pindah ke Memori internal
+                if (akarLepas != null && (awal == null || !awal.isDirectory || volume.none { it.akar.path == akarLepas })) {
+                    Ui.toast(this, "Kartu SD sudah dicabut")
+                    finish()
+                    return
+                }
                 folder = if (awal != null && awal.isDirectory) awal else volume.first().akar
             }
         }
@@ -162,7 +169,7 @@ class JelajahActivity : DasarActivity(), IndeksPenyimpanan.Pantau {
         IndeksPenyimpanan.pasang(this)
         val ada = Penyimpanan.punyaAkses(this)
         val akarLepas = intent.getStringExtra(EXTRA_AKAR_LEPAS)
-        if (ada && akarLepas != null && !File(akarLepas).exists()) {
+        if (ada && akarLepas != null && Penyimpanan.daftar(this).none { it.akar.path == akarLepas }) {
             Ui.toast(this, "Kartu SD sudah dicabut")
             finish()
             return
