@@ -12,6 +12,7 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.DocumentsContract
 import android.provider.OpenableColumns
+import android.view.Gravity
 import android.view.View
 import android.widget.ArrayAdapter
 import android.widget.Button
@@ -23,6 +24,7 @@ import android.view.ViewGroup
 import android.widget.BaseAdapter
 import android.widget.RadioButton
 import android.widget.RadioGroup
+import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
@@ -67,6 +69,17 @@ class MainActivity : DasarActivity() {
     private lateinit var etNamaHp: EditText
     private lateinit var cbSambungLangsung: CheckBox
     private lateinit var adapterList: BaseAdapter
+
+    // Panel masalah kartu SD di halaman Aplikasi: izin, kartu tidak terbaca, atau folder tidak bisa ditulis
+    private lateinit var panelSd: LinearLayout
+    private lateinit var tvSdJudul: TextView
+    private lateinit var tvSdIsi: TextView
+    private lateinit var btnSdUtama: Button
+    private lateinit var btnSdKedua: Button
+    private var keadaanSdTerakhir = KeadaanSd.SIAP
+
+    // Dicatat saat minta izin kartu SD. Setelah izin diberi, cadangan lanjut sendiri.
+    private var lanjutSetelahIzin = false
 
     // Semua aplikasi, dan hasil pencarian yang sedang ditampilkan
     private var daftar: List<AplikasiItem> = emptyList()
@@ -178,6 +191,7 @@ class MainActivity : DasarActivity() {
         etNamaHp.doAfterTextChanged { PengaturanKirim.simpanNama(this, it?.toString().orEmpty()) }
         cbSambungLangsung.isChecked = PengaturanKirim.sambungLangsung(this)
         cbSambungLangsung.setOnCheckedChangeListener { _, aktif -> PengaturanKirim.aturSambungLangsung(this, aktif) }
+        pasangPengaturanTambahan()
 
         navAplikasi.setOnClickListener { tampilkanHalaman(0) }
         navKirim.setOnClickListener { tampilkanHalaman(1) }
@@ -196,6 +210,8 @@ class MainActivity : DasarActivity() {
         }
 
         etCari.doAfterTextChanged { terapkanPencarian() }
+
+        buatPanelSd()
 
         val prefs = getSharedPreferences(PREF, MODE_PRIVATE)
         folderInternal = prefs.getString(KUNCI_INTERNAL, null)?.let { Uri.parse(it) }
@@ -249,6 +265,8 @@ class MainActivity : DasarActivity() {
             izinNotifikasi.launch(android.Manifest.permission.POST_NOTIFICATIONS)
         }
 
+        // Centang dikembalikan kalau layar dibuat ulang (mis. setelah tema E-Ink diganti)
+        savedInstanceState?.getStringArrayList(KUNCI_CENTANG)?.let { dicentang.addAll(it) }
         muatDaftarAplikasi()
 
         // Dari layar Beranda: buka halaman tertentu, atau langsung Terima Cepat
@@ -257,6 +275,20 @@ class MainActivity : DasarActivity() {
     }
 
     private val izinNotifikasi = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putStringArrayList(KUNCI_CENTANG, ArrayList(dicentang))
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // Lanjut otomatis hanya kalau pengguna baru saja minta izin kartu SD dari panel
+        val lanjut = lanjutSetelahIzin
+        lanjutSetelahIzin = false
+        perbaruiPanelSd()
+        if (lanjut && keadaanSdTerakhir == KeadaanSd.SIAP) cadangkan()
+    }
 
     /** Menampilkan satu halaman saja. Tombol halaman yang aktif dibuat lebih terang. */
     private fun tampilkanHalaman(nomor: Int) {
@@ -433,6 +465,7 @@ class MainActivity : DasarActivity() {
             }
             "Folder di ${namaTujuan()}: ${nama ?: "(tidak diketahui)"}"
         }
+        perbaruiPanelSd()
     }
 
     /** Mengambil daftar aplikasi pengguna (bukan aplikasi bawaan HP) di latar belakang. */
@@ -507,23 +540,12 @@ class MainActivity : DasarActivity() {
     private fun cadangkan() {
         if (sedangJalan) return
 
+        // Kartu SD dicek dulu. Kalau belum siap, panel di halaman Aplikasi yang menjelaskan langkahnya
+        perbaruiPanelSd()
+        if (keadaanSdTerakhir != KeadaanSd.SIAP) return
+
         val uri = folderAktif() ?: folderCadanganOtomatis()
         if (uri == null) {
-            // Kartu SD: minta izin Akses ke semua file dulu, lalu pengguna menekan Cadangkan lagi
-            if (rbSd.isChecked && Build.VERSION.SDK_INT >= 30 && !punyaAksesSemuaFile()) {
-                Toast.makeText(this, "Izinkan Akses ke semua file untuk RFile, lalu tekan Cadangkan lagi.", Toast.LENGTH_LONG).show()
-                try {
-                    startActivity(
-                        Intent(
-                            android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
-                            Uri.parse("package:$packageName")
-                        )
-                    )
-                } catch (e: ActivityNotFoundException) {
-                    Toast.makeText(this, "Pengaturan izin tidak bisa dibuka di perangkat ini", Toast.LENGTH_LONG).show()
-                }
-                return
-            }
             tanyaFolderTujuan { cadangkan() }
             return
         }
@@ -563,9 +585,9 @@ class MainActivity : DasarActivity() {
                     val dasarNama = namaBerkasAplikasi(app)
                     if (app.sumber.size == 1) {
                         // Aplikasi biasa: satu file .apk, langsung bisa dipasang
-                        val tujuanFile = BerkasUtil.buatBerkas(root, "$dasarNama.apk") ?: throw IllegalStateException("tidak bisa membuat file")
+                        val tujuanFile = BerkasUtil.buatBerkas(root, "$dasarNama.apk") ?: throw IllegalStateException("file tujuan tidak bisa dibuat di folder ini")
                         val out = contentResolver.openOutputStream(tujuanFile.uri)
-                            ?: throw IllegalStateException("tidak bisa menulis file")
+                            ?: throw IllegalStateException("file tujuan tidak bisa dibuka untuk ditulis")
                         File(app.sumber[0]).inputStream().use { masuk ->
                             out.use { keluar -> masuk.copyTo(keluar) }
                         }
@@ -577,9 +599,9 @@ class MainActivity : DasarActivity() {
                             File(File(cacheDir, "gabung").apply { mkdirs() }, "$dasarNama.apk")
                         )
                         try {
-                            val tujuanFile = BerkasUtil.buatBerkas(root, "$dasarNama.apk") ?: throw IllegalStateException("tidak bisa membuat file")
+                            val tujuanFile = BerkasUtil.buatBerkas(root, "$dasarNama.apk") ?: throw IllegalStateException("file tujuan tidak bisa dibuat di folder ini")
                             val out = contentResolver.openOutputStream(tujuanFile.uri)
-                                ?: throw IllegalStateException("tidak bisa menulis file")
+                                ?: throw IllegalStateException("file tujuan tidak bisa dibuka untuk ditulis")
                             gabungan.inputStream().use { masuk ->
                                 out.use { keluar -> masuk.copyTo(keluar) }
                             }
@@ -589,7 +611,7 @@ class MainActivity : DasarActivity() {
                     }
                     berhasil++
                 } catch (e: Exception) {
-                    gagal.add("${app.nama}: ${e.message ?: e.javaClass.simpleName}")
+                    gagal.add("${app.nama}: ${alasanGagal(e)}")
                 }
             }
 
@@ -704,15 +726,15 @@ class MainActivity : DasarActivity() {
                 try {
                     val bersih = BerkasUtil.namaAman(nama)
                     val tujuanFile = BerkasUtil.buatBerkas(root, bersih)
-                        ?: throw IllegalStateException("tidak bisa membuat file")
+                        ?: throw IllegalStateException("file tujuan tidak bisa dibuat di folder ini")
                     val masuk = contentResolver.openInputStream(sumberBerkas)
                         ?: throw IllegalStateException("tidak bisa membaca berkas")
                     val keluar = contentResolver.openOutputStream(tujuanFile.uri)
-                        ?: throw IllegalStateException("tidak bisa menulis file")
+                        ?: throw IllegalStateException("file tujuan tidak bisa dibuka untuk ditulis")
                     masuk.use { a -> keluar.use { b -> a.copyTo(b) } }
                     berhasil++
                 } catch (e: Exception) {
-                    gagal.add("$nama: ${e.message ?: e.javaClass.simpleName}")
+                    gagal.add("$nama: ${alasanGagal(e)}")
                 }
             }
 
@@ -729,7 +751,7 @@ class MainActivity : DasarActivity() {
     /** Mengatur tombol-tombol saat ada proses yang sedang berjalan. */
     private fun kunciTombol(kunci: Boolean) {
         sedangJalan = kunci
-        btnCadangkan.isEnabled = !kunci
+        btnCadangkan.isEnabled = !kunci && keadaanSdTerakhir == KeadaanSd.SIAP
         // Baris menu bukan Button, jadi diredupkan sendiri saat terkunci
         for (baris in listOf(btnKirimCepat, btnTerimaCepat, btnPilihBerkas, btnPasangApk)) {
             baris.isEnabled = !kunci
@@ -742,6 +764,7 @@ class MainActivity : DasarActivity() {
 
     private fun selesai(pesan: String) {
         kunciTombol(false)
+        perbaruiPanelSd()
         tvStatus.text = pesan
         SalinLayanan.berhenti(this)
     }
@@ -754,11 +777,245 @@ class MainActivity : DasarActivity() {
     private fun namaBerkasAplikasi(app: AplikasiItem): String =
         namaAman(if (app.versi.isNotBlank()) "${app.nama} ${app.versi}" else app.nama)
 
+    /** Keadaan kartu SD untuk tombol Cadangkan. Tiap keadaan punya panel sendiri di halaman Aplikasi. */
+    private enum class KeadaanSd { SIAP, IZIN, TIDAK_TERBACA, TULIS_GAGAL }
+
+    // Kartu SD terpasang dan dikenali sistem. Tidak butuh izin, cukup cek status volumenya.
+    private fun kartuSdTerpasang(): Boolean =
+        getExternalFilesDirs(null).filterNotNull()
+            .filter { !it.absolutePath.startsWith("/storage/emulated") }
+            .any { android.os.Environment.getExternalStorageState(it) == android.os.Environment.MEDIA_MOUNTED }
+
+    /**
+     * Mengecek kartu SD sebelum cadangan: izin, kartu terbaca, lalu folder bisa ditulis.
+     * Folder yang dipilih lewat pemilih sistem (content://) tidak butuh izin Akses ke semua file.
+     */
+    private fun keadaanSd(): KeadaanSd {
+        val folder = folderSd
+        val buatSendiri = folder == null || folder.scheme == "file"
+        if (buatSendiri && !punyaAksesSemuaFile()) return KeadaanSd.IZIN
+        if (!kartuSdTerpasang()) return KeadaanSd.TIDAK_TERBACA
+        if (folder == null) {
+            return if (akarKartuSd() != null) KeadaanSd.SIAP else KeadaanSd.TIDAK_TERBACA
+        }
+        if (folder.scheme == "file") {
+            // Folder RFile yang dibuat sendiri. Kalau sudah hilang, dibuat ulang dulu
+            val dir = File(folder.path.orEmpty())
+            if (!dir.exists()) dir.mkdirs()
+            return if (dir.isDirectory && dir.canWrite()) KeadaanSd.SIAP else KeadaanSd.TULIS_GAGAL
+        }
+        val dok = try {
+            dokumenTujuan(this, folder)
+        } catch (e: Exception) {
+            null
+        }
+        return if (dok?.canWrite() == true) KeadaanSd.SIAP else KeadaanSd.TULIS_GAGAL
+    }
+
+    /** Panel kartu SD di halaman Aplikasi. Isinya diganti oleh [perbaruiPanelSd] sesuai keadaan kartu. */
+    private fun buatPanelSd() {
+        tvSdJudul = Ui.teks(this, "", 16f, cTeks, tebal = true)
+        tvSdIsi = Ui.teks(this, "", 14f, cTeks2)
+        btnSdUtama = Button(this).apply { gayaUtama() }
+        btnSdKedua = Button(this).apply { gayaGaris() }
+
+        panelSd = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = Ui.panel(this@MainActivity, cPanel, cEmas, 10)
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+            visibility = View.GONE
+            addView(tvSdJudul)
+            addView(tvSdIsi, LinearLayout.LayoutParams(Ui.ISI, Ui.BUNGKUS).apply { topMargin = dp(6) })
+            addView(btnSdUtama, LinearLayout.LayoutParams(Ui.ISI, dp(46)).apply { topMargin = dp(10) })
+            addView(btnSdKedua, LinearLayout.LayoutParams(Ui.ISI, dp(46)).apply { topMargin = dp(8) })
+        }
+        // Panel diletakkan tepat di bawah tulisan folder tujuan
+        halamanAplikasi.addView(
+            panelSd,
+            halamanAplikasi.indexOfChild(tvFolder) + 1,
+            LinearLayout.LayoutParams(Ui.ISI, Ui.BUNGKUS).apply { setMargins(0, dp(8), 0, dp(4)) },
+        )
+    }
+
+    /**
+     * Menyesuaikan panel kartu SD dan tombol Cadangkan dengan keadaan kartu saat ini.
+     * Untuk memori internal, panel disembunyikan dan tombol Cadangkan tetap bisa dipakai.
+     */
+    private fun perbaruiPanelSd() {
+        keadaanSdTerakhir = if (rbSd.isChecked) keadaanSd() else KeadaanSd.SIAP
+        val keadaan = keadaanSdTerakhir
+        panelSd.visibility = if (keadaan == KeadaanSd.SIAP) View.GONE else View.VISIBLE
+        when (keadaan) {
+            KeadaanSd.SIAP -> Unit
+            KeadaanSd.IZIN -> {
+                tvSdJudul.text = "Perlu izin dulu"
+                tvSdIsi.text = "RFile butuh izin untuk membuat folder di kartu SD. Di Android 11 ke atas itu izin Akses ke semua file, di Android 10 izin penyimpanan. Setelah diizinkan, aplikasi kembali ke halaman ini dan langsung melanjutkan cadangan."
+                btnSdUtama.text = "Izinkan akses kartu SD"
+                btnSdUtama.setOnClickListener { mintaIzinSd() }
+                btnSdKedua.visibility = View.GONE
+            }
+            KeadaanSd.TIDAK_TERBACA -> {
+                tvSdJudul.text = "Kartu SD tidak terbaca"
+                tvSdIsi.text = "Perangkat ini tidak memberi akses tulis ke kartu SD. Cabut lalu pasang lagi kartunya, lalu coba lagi."
+                btnSdUtama.text = "Coba lagi"
+                btnSdUtama.setOnClickListener { cobaLagiSd() }
+                btnSdKedua.text = "Simpan ke memori internal"
+                btnSdKedua.setOnClickListener { rbInternal.isChecked = true }
+                btnSdKedua.visibility = View.VISIBLE
+            }
+            KeadaanSd.TULIS_GAGAL -> {
+                tvSdJudul.text = "Folder tidak bisa ditulis"
+                tvSdIsi.text = "Izinnya biasanya hilang setelah aplikasi ditutup. Pilih ulang folder supaya cadangan bisa disimpan."
+                btnSdUtama.text = "Pilih ulang folder SD"
+                btnSdUtama.setOnClickListener {
+                    sedangPilihSd = true
+                    bukaPemilihFolder()
+                }
+                btnSdKedua.visibility = View.GONE
+            }
+        }
+        btnCadangkan.isEnabled = !sedangJalan && keadaan == KeadaanSd.SIAP
+    }
+
+    /** Tombol Coba lagi di panel kartu SD: cek ulang, lalu langsung cadangkan kalau sudah siap. */
+    private fun cobaLagiSd() {
+        perbaruiPanelSd()
+        if (keadaanSdTerakhir == KeadaanSd.SIAP) {
+            cadangkan()
+        } else {
+            Toast.makeText(this, "Kartu SD belum terbaca. Cabut lalu pasang lagi, lalu coba lagi.", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    // Izin penyimpanan untuk kartu SD di Android 10 ke bawah. Hasilnya dicek ulang lewat perbaruiPanelSd.
+    private val izinSdTulis = registerForActivityResult(ActivityResultContracts.RequestPermission()) { diberi ->
+        if (!diberi) {
+            lanjutSetelahIzin = false
+            Toast.makeText(this, "Izin penyimpanan dibutuhkan untuk menyimpan ke kartu SD", Toast.LENGTH_LONG).show()
+        }
+        perbaruiPanelSd()
+    }
+
+    /**
+     * Tombol Izinkan di panel kartu SD. Android 11 ke atas dibawa ke pengaturan Akses ke semua file,
+     * Android 10 ke bawah diminta izin penyimpanan biasa.
+     */
+    private fun mintaIzinSd() {
+        lanjutSetelahIzin = true
+        if (Build.VERSION.SDK_INT >= 30) {
+            try {
+                startActivity(
+                    Intent(
+                        android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                        Uri.parse("package:$packageName")
+                    )
+                )
+            } catch (e: ActivityNotFoundException) {
+                lanjutSetelahIzin = false
+                Toast.makeText(this, "Pengaturan izin tidak bisa dibuka di perangkat ini", Toast.LENGTH_LONG).show()
+            }
+        } else {
+            izinSdTulis.launch(android.Manifest.permission.WRITE_EXTERNAL_STORAGE)
+        }
+    }
+
+    /** Alasan gagal yang mudah dibaca, dari jenis error sistem. */
+    private fun alasanGagal(e: Exception): String {
+        val pesan = e.message.orEmpty()
+        return when {
+            e is SecurityException -> "izin ditolak sistem. Izinkan akses penyimpanan, lalu coba lagi"
+            e is java.io.FileNotFoundException -> "berkas aplikasi di HP tidak bisa dibaca"
+            pesan.contains("ENOSPC") || pesan.contains("No space left", ignoreCase = true) ->
+                "ruang di penyimpanan tujuan sudah penuh"
+            pesan.contains("EROFS") || pesan.contains("Read-only", ignoreCase = true) ->
+                "penyimpanan tujuan hanya bisa dibaca"
+            pesan.isNotBlank() -> pesan
+            else -> e.javaClass.simpleName
+        }
+    }
+
+    /** Satu baris setelan: judul dan keterangan di kiri, sakelar di kanan. [simpan] dipanggil tiap kali sakelar diubah. */
+    private fun tambahSakelar(judul: String, keterangan: String, awal: Boolean, simpan: (Boolean) -> Unit): LinearLayout {
+        val kiri = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(Ui.teks(this@MainActivity, judul, 16f, cTeks))
+            addView(Ui.teks(this@MainActivity, keterangan, 13f, cTeks2).apply { setPadding(0, dp(2), 0, 0) })
+        }
+        val sakelar = Switch(this).apply {
+            isChecked = awal
+            setOnCheckedChangeListener { _, aktif -> simpan(aktif) }
+        }
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(10), 0, dp(10))
+            addView(kiri, LinearLayout.LayoutParams(0, Ui.BUNGKUS, 1f))
+            addView(sakelar, LinearLayout.LayoutParams(Ui.BUNGKUS, Ui.BUNGKUS).apply { marginStart = dp(12) })
+        }
+    }
+
+    private fun judulBagian(teks: String): TextView =
+        Ui.teks(this, teks, 13f, cAksen, tebal = true).apply { setPadding(0, dp(22), 0, dp(4)) }
+
+    private fun bacaPengaturan(kunci: String): Boolean =
+        getSharedPreferences(PREF, MODE_PRIVATE).getBoolean(kunci, true)
+
+    private fun simpanPengaturan(kunci: String, aktif: Boolean) {
+        getSharedPreferences(PREF, MODE_PRIVATE).edit().putBoolean(kunci, aktif).apply()
+    }
+
+    /**
+     * Isi bagian Tampilan, serta keyboard, remote, dan aksi cepat. Semua default-nya aktif (true),
+     * kecuali Tema E-Ink yang default-nya mati.
+     */
+    private fun pasangPengaturanTambahan() {
+        val bagian = findViewById<LinearLayout>(R.id.bagianTambahan)
+        fun tambah(v: View) = bagian.addView(v, Ui.lp(Ui.ISI, Ui.BUNGKUS))
+
+        tambah(judulBagian("Tampilan"))
+        tambah(
+            tambahSakelar(
+                "Tema E-Ink",
+                "Latar putih, teks hitam, dan tanpa animasi. Layar lain ikut berubah saat dibuka lagi.",
+                Tema.eink(this),
+            ) { aktif ->
+                Tema.aturEink(this, aktif)
+                // Layar dibuat ulang supaya warnanya langsung berganti. Tetap di halaman Pengaturan
+                setIntent(Intent(this, MainActivity::class.java).putExtra(EXTRA_HALAMAN, 2))
+                recreate()
+            }
+        )
+
+        tambah(judulBagian("Keyboard, remote, dan aksi cepat"))
+        tambah(
+            tambahSakelar(
+                "Shortcut keyboard",
+                "Ctrl+C, Ctrl+V, Ctrl+X, Ctrl+A, dan Del di layar Jelajah. Matikan kalau tidak memakai keyboard.",
+                bacaPengaturan("kb_pintas"),
+            ) { simpanPengaturan("kb_pintas", it) }
+        )
+        tambah(
+            tambahSakelar(
+                "Tombol bookmark remote",
+                "Untuk TV box dan remote: tombol bookmark membuka daftar favorit.",
+                bacaPengaturan("remote_bookmark"),
+            ) { simpanPengaturan("remote_bookmark", it) }
+        )
+        tambah(
+            tambahSakelar(
+                "Tampilkan tombol aksi cepat",
+                "Tombol melayang di pojok kanan bawah Jelajah.",
+                bacaPengaturan("aksi_cepat"),
+            ) { simpanPengaturan("aksi_cepat", it) }
+        )
+    }
+
     companion object {
         private const val PREF = "pengaturan"
         private const val KUNCI_INTERNAL = "folder_internal"
         private const val KUNCI_SD = "folder_sd"
         private const val LINK_DUKUNG = "https://saweria.co/RizkyAhmad9"
+        private const val KUNCI_CENTANG = "dicentang"
 
         /** Extra dari layar Beranda: nomor halaman yang langsung dibuka (0 aplikasi, 1 kirim, 2 pengaturan). */
         const val EXTRA_HALAMAN = "halaman"

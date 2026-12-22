@@ -395,6 +395,13 @@
                 android:text="Kalau aktif, pengirim ikut menyiarkan kode pasangan di Wi-Fi, jadi penerima tinggal memilih nama HP. Orang lain di Wi-Fi yang sama juga bisa ikut membaca kodenya, jadi matikan kalau memakai Wi-Fi umum. Nama baru dipakai saat layar Kirim Cepat dibuka lagi."
                 android:textSize="13sp" />
 
+            <!-- Diisi dari kode: setelan Tampilan, serta keyboard, remote, dan aksi cepat -->
+            <LinearLayout
+                android:id="@+id/bagianTambahan"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical" />
+
             <TextView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"

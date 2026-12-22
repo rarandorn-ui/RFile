@@ -2,6 +2,7 @@ package com.bosmuda.backupapk
 
 import android.app.AlertDialog
 import android.content.Context
+import android.content.Intent
 import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.graphics.Canvas
@@ -30,24 +31,30 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 
-/** Warna RFile. Nilainya ikut tema gelap atau terang (res/values dan res/values-night). */
-val Context.cBg: Int get() = getColor(R.color.rf_bg)
-val Context.cPanel: Int get() = getColor(R.color.rf_panel)
-val Context.cPanel2: Int get() = getColor(R.color.rf_panel2)
-val Context.cGaris: Int get() = getColor(R.color.rf_line)
-val Context.cJalur: Int get() = getColor(R.color.rf_track)
-val Context.cTeks: Int get() = getColor(R.color.rf_tx)
-val Context.cTeks2: Int get() = getColor(R.color.rf_tx2)
-val Context.cTeks3: Int get() = getColor(R.color.rf_tx3)
-val Context.cAksen: Int get() = getColor(R.color.rf_acc)
-val Context.cAksenLembut: Int get() = getColor(R.color.rf_accsoft)
-val Context.cDiAksen: Int get() = getColor(R.color.rf_onacc)
-val Context.cEmas: Int get() = getColor(R.color.rf_gold)
-val Context.cEmasLembut: Int get() = getColor(R.color.rf_goldsoft)
-val Context.cMerah: Int get() = getColor(R.color.rf_red)
-val Context.cMerahLembut: Int get() = getColor(R.color.rf_redsoft)
-val Context.cHijau: Int get() = getColor(R.color.rf_ok)
-val Context.cRedup: Int get() = getColor(R.color.rf_dim)
+/**
+ * Warna RFile. Nilainya ikut tema gelap atau terang (res/values dan res/values-night).
+ * Kalau tema E-Ink aktif, warnanya diganti hitam putih lewat [warnaTema]. Layar yang sudah terbuka
+ * baru berganti setelah dibuka ulang.
+ */
+private fun Context.warnaTema(res: Int, eink: Int): Int = if (Tema.eink(this)) eink else getColor(res)
+
+val Context.cBg: Int get() = warnaTema(R.color.rf_bg, 0xFFFFFFFF.toInt())
+val Context.cPanel: Int get() = warnaTema(R.color.rf_panel, 0xFFF1F1F1.toInt())
+val Context.cPanel2: Int get() = warnaTema(R.color.rf_panel2, 0xFFE6E6E6.toInt())
+val Context.cGaris: Int get() = warnaTema(R.color.rf_line, 0xFF9A9A9A.toInt())
+val Context.cJalur: Int get() = warnaTema(R.color.rf_track, 0xFFD0D0D0.toInt())
+val Context.cTeks: Int get() = warnaTema(R.color.rf_tx, 0xFF000000.toInt())
+val Context.cTeks2: Int get() = warnaTema(R.color.rf_tx2, 0xFF2B2B2B.toInt())
+val Context.cTeks3: Int get() = warnaTema(R.color.rf_tx3, 0xFF5E5E5E.toInt())
+val Context.cAksen: Int get() = warnaTema(R.color.rf_acc, 0xFF000000.toInt())
+val Context.cAksenLembut: Int get() = warnaTema(R.color.rf_accsoft, 0xFFD9D9D9.toInt())
+val Context.cDiAksen: Int get() = warnaTema(R.color.rf_onacc, 0xFFFFFFFF.toInt())
+val Context.cEmas: Int get() = warnaTema(R.color.rf_gold, 0xFF000000.toInt())
+val Context.cEmasLembut: Int get() = warnaTema(R.color.rf_goldsoft, 0xFFE2E2E2.toInt())
+val Context.cMerah: Int get() = warnaTema(R.color.rf_red, 0xFF000000.toInt())
+val Context.cMerahLembut: Int get() = warnaTema(R.color.rf_redsoft, 0xFFE2E2E2.toInt())
+val Context.cHijau: Int get() = warnaTema(R.color.rf_ok, 0xFF000000.toInt())
+val Context.cRedup: Int get() = warnaTema(R.color.rf_dim, 0xFF5E5E5E.toInt())
 
 fun Context.dp(n: Int): Int = (n * resources.displayMetrics.density + 0.5f).toInt()
 fun Context.dpf(n: Float): Float = n * resources.displayMetrics.density
@@ -66,9 +73,20 @@ object Tema {
         ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit().putInt(KUNCI, mode).apply()
     }
 
+    private const val KUNCI_EINK = "tema_eink"
+
+    /** Tema E-Ink: latar putih, teks hitam, tanpa latar bertitik, dan tanpa animasi pindah layar. */
+    fun eink(ctx: Context): Boolean =
+        ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).getBoolean(KUNCI_EINK, false)
+
+    fun aturEink(ctx: Context, aktif: Boolean) {
+        ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit().putBoolean(KUNCI_EINK, aktif).apply()
+    }
+
     /** Memaksa gelap atau terang kalau pengguna memilihnya. Kalau "ikut HP", konteks dibiarkan apa adanya. */
     fun bungkus(base: Context): Context {
-        val pilihan = mode(base)
+        // E-Ink selalu terang, supaya kontrol bawaan Android (dialog, kotak centang) ikut putih dan hitam
+        val pilihan = if (eink(base)) TERANG else mode(base)
         if (pilihan == IKUTI) return base
         val cfg = Configuration(base.resources.configuration)
         val malam = if (pilihan == GELAP) Configuration.UI_MODE_NIGHT_YES else Configuration.UI_MODE_NIGHT_NO
@@ -85,6 +103,17 @@ abstract class DasarActivity : ComponentActivity() {
         super.attachBaseContext(Tema.bungkus(newBase))
     }
 
+    /** Tema E-Ink tanpa animasi: perpindahan antar layar langsung, tanpa efek geser. */
+    override fun startActivity(intent: Intent?) {
+        super.startActivity(intent)
+        if (Tema.eink(this)) overridePendingTransition(0, 0)
+    }
+
+    override fun finish() {
+        super.finish()
+        if (Tema.eink(this)) overridePendingTransition(0, 0)
+    }
+
     /** Memasang tampilan dengan latar RFile (warna dasar, titik-titik halus, dan cahaya di atas). */
     protected fun pasangTampilan(isi: View) {
         isi.background = LatarRfile(this)
@@ -97,6 +126,7 @@ class LatarRfile(private val ctx: Context) : Drawable() {
     private val cat = Paint(Paint.ANTI_ALIAS_FLAG)
     private val titik = Paint(Paint.ANTI_ALIAS_FLAG)
     private val jarak = ctx.dpf(16f)
+    private val eink = Tema.eink(ctx)
     private val warnaDasar = ctx.cBg
     private val warnaTitik = ctx.getColor(R.color.rf_grid)
     private val warnaCahaya = ctx.getColor(R.color.rf_topglow)
@@ -106,6 +136,8 @@ class LatarRfile(private val ctx: Context) : Drawable() {
         cat.shader = null
         cat.color = warnaDasar
         canvas.drawRect(b, cat)
+        // E-Ink: latar rata putih, tanpa cahaya dan titik
+        if (eink) return
         cat.shader = RadialGradient(
             b.exactCenterX(), b.top - b.height() * 0.04f, b.width() * 0.75f,
             warnaCahaya, 0x00000000, Shader.TileMode.CLAMP,
