@@ -1,6 +1,8 @@
 package com.bosmuda.backupapk
 
 import com.github.junrar.Archive
+import com.github.luben.zstd.ZstdInputStream
+import com.github.luben.zstd.ZstdOutputStream
 import net.lingala.zip4j.ZipFile
 import net.lingala.zip4j.exception.ZipException
 import net.lingala.zip4j.model.ZipParameters
@@ -17,9 +19,13 @@ import org.apache.commons.compress.archivers.tar.TarArchiveEntry
 import org.apache.commons.compress.archivers.tar.TarArchiveInputStream
 import org.apache.commons.compress.archivers.tar.TarArchiveOutputStream
 import org.apache.commons.compress.compressors.bzip2.BZip2CompressorInputStream
+import org.apache.commons.compress.compressors.bzip2.BZip2CompressorOutputStream
+import org.apache.commons.compress.compressors.lz4.FramedLZ4CompressorInputStream
+import org.apache.commons.compress.compressors.lz4.FramedLZ4CompressorOutputStream
 import org.apache.commons.compress.compressors.gzip.GzipCompressorInputStream
 import org.apache.commons.compress.compressors.gzip.GzipCompressorOutputStream
 import org.apache.commons.compress.compressors.xz.XZCompressorInputStream
+import org.apache.commons.compress.compressors.xz.XZCompressorOutputStream
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
 import java.io.File
@@ -40,8 +46,10 @@ enum class FormatArsip(val label: String, val akhiran: String, val bisaDibuat: B
     SEVENZ("7z", ".7z", true),
     TAR("TAR", ".tar", true),
     TARGZ("TAR.GZ", ".tar.gz", true),
-    TARBZ2("TAR.BZ2", ".tar.bz2", false),
-    TARXZ("TAR.XZ", ".tar.xz", false),
+    TARBZ2("TAR.BZ2", ".tar.bz2", true),
+    TARXZ("TAR.XZ", ".tar.xz", true),
+    TARLZ4("TAR.LZ4", ".tar.lz4", true),
+    TARZST("TAR.ZST", ".tar.zst", true),
     GZ("GZIP", ".gz", false),
     BZ2("BZIP2", ".bz2", false),
     XZ("XZ", ".xz", false),
@@ -106,6 +114,7 @@ object ArsipEngine {
         ".tar.gz" to FormatArsip.TARGZ, ".tgz" to FormatArsip.TARGZ,
         ".tar.bz2" to FormatArsip.TARBZ2, ".tbz2" to FormatArsip.TARBZ2, ".tbz" to FormatArsip.TARBZ2,
         ".tar.xz" to FormatArsip.TARXZ, ".txz" to FormatArsip.TARXZ,
+        ".tar.lz4" to FormatArsip.TARLZ4, ".tar.zst" to FormatArsip.TARZST, ".tzst" to FormatArsip.TARZST,
         ".tar" to FormatArsip.TAR, ".zip" to FormatArsip.ZIP, ".7z" to FormatArsip.SEVENZ,
         ".rar" to FormatArsip.RAR, ".gz" to FormatArsip.GZ, ".bz2" to FormatArsip.BZ2, ".xz" to FormatArsip.XZ,
     )
@@ -165,7 +174,8 @@ object ArsipEngine {
             FormatArsip.ZIP -> PenelusurZip(arsip, sandi)
             FormatArsip.SEVENZ -> PenelusurSevenZ(arsip, sandi)
             FormatArsip.RAR -> PenelusurRar(arsip, sandi)
-            FormatArsip.TAR, FormatArsip.TARGZ, FormatArsip.TARBZ2, FormatArsip.TARXZ -> PenelusurTar(arsip, f)
+            FormatArsip.TAR, FormatArsip.TARGZ, FormatArsip.TARBZ2, FormatArsip.TARXZ, FormatArsip.TARLZ4, FormatArsip.TARZST ->
+                PenelusurTar(arsip, f)
             FormatArsip.GZ, FormatArsip.BZ2, FormatArsip.XZ -> PenelusurTunggal(arsip, f)
         }
     }
@@ -224,7 +234,8 @@ object ArsipEngine {
         var dibatalkan = false
         val format = formatDari(arsip.name)
         val streaming = format == FormatArsip.TAR || format == FormatArsip.TARGZ || format == FormatArsip.TARBZ2 ||
-            format == FormatArsip.TARXZ || format == FormatArsip.GZ || format == FormatArsip.BZ2 || format == FormatArsip.XZ
+            format == FormatArsip.TARXZ || format == FormatArsip.TARLZ4 || format == FormatArsip.TARZST ||
+            format == FormatArsip.GZ || format == FormatArsip.BZ2 || format == FormatArsip.XZ
 
         fun termasuk(nama: String): Boolean {
             if (pilihan == null) return true
@@ -433,6 +444,8 @@ object ArsipEngine {
                 FormatArsip.TARGZ -> GzipCompressorInputStream(dasar, true)
                 FormatArsip.TARBZ2 -> BZip2CompressorInputStream(dasar, true)
                 FormatArsip.TARXZ -> XZCompressorInputStream(dasar, true)
+                FormatArsip.TARLZ4 -> FramedLZ4CompressorInputStream(dasar)
+                FormatArsip.TARZST -> ZstdInputStream(dasar)
                 else -> dasar
             }
             val tar = TarArchiveInputStream(dekompresi)
@@ -550,8 +563,8 @@ object ArsipEngine {
             when (format) {
                 FormatArsip.ZIP -> if (sandi == null) buatZip(sumber, hasil, k) else buatZipSandi(sumber, hasil, sandi, k)
                 FormatArsip.SEVENZ -> buatSevenZ(sumber, hasil, k)
-                FormatArsip.TAR -> buatTar(sumber, hasil, false, k)
-                FormatArsip.TARGZ -> buatTar(sumber, hasil, true, k)
+                FormatArsip.TAR, FormatArsip.TARGZ, FormatArsip.TARBZ2, FormatArsip.TARXZ, FormatArsip.TARLZ4, FormatArsip.TARZST ->
+                    buatTar(sumber, hasil, format, k)
                 else -> throw GagalOperasi("Format tidak didukung")
             }
             selesai = true
@@ -661,9 +674,8 @@ object ArsipEngine {
         }
     }
 
-    private fun buatTar(sumber: List<File>, hasil: File, gz: Boolean, k: Kemajuan) {
-        val dasar: OutputStream = BufferedOutputStream(FileOutputStream(hasil), PENYANGGA)
-        val keluar: OutputStream = if (gz) GzipCompressorOutputStream(dasar) else dasar
+    private fun buatTar(sumber: List<File>, hasil: File, format: FormatArsip, k: Kemajuan) {
+        val keluar: OutputStream = bungkus(format, BufferedOutputStream(FileOutputStream(hasil), PENYANGGA))
         TarArchiveOutputStream(keluar).use { t ->
             t.setLongFileMode(TarArchiveOutputStream.LONGFILE_POSIX)
             t.setBigNumberMode(TarArchiveOutputStream.BIGNUMBER_POSIX)
@@ -683,6 +695,303 @@ object ArsipEngine {
             }
             for (s in sumber) tambahPohon(s, s.name, p, k, hasil)
             t.finish()
+        }
+    }
+
+    /** Membungkus keluaran tar dengan pemampatan sesuai format. TAR polos tidak dimampatkan. */
+    private fun bungkus(format: FormatArsip, dasar: OutputStream): OutputStream = when (format) {
+        FormatArsip.TARGZ -> GzipCompressorOutputStream(dasar)
+        FormatArsip.TARBZ2 -> BZip2CompressorOutputStream(dasar)
+        FormatArsip.TARXZ -> XZCompressorOutputStream(dasar)
+        FormatArsip.TARLZ4 -> FramedLZ4CompressorOutputStream(dasar)
+        FormatArsip.TARZST -> ZstdOutputStream(dasar)
+        else -> dasar
+    }
+
+    // ---------- Bagian (multi-part) ----------
+
+    private val POLA_BAGIAN = Regex("^(.+)\\.(\\d{3})$")
+
+    /** Nama bagian ke-[nomor] dari [dasar]: laporan.7z.001, laporan.7z.002, dan seterusnya. */
+    fun namaBagian(dasar: String, nomor: Int): String = "%s.%03d".format(dasar, nomor)
+
+    /**
+     * Memotong [arsip] menjadi bagian sebesar [ukuran] byte: laporan.7z.001, .002, dan seterusnya.
+     * Arsip asli dihapus hanya setelah semua bagian tertulis. Kalau gagal atau dibatalkan, bagian yang sudah jadi dihapus.
+     */
+    fun pisah(arsip: File, ukuran: Long, k: Kemajuan): List<File> {
+        val induk = arsip.absoluteFile.parentFile ?: throw GagalOperasi("Lokasi arsip tidak jelas")
+        val bagian = ArrayList<File>()
+        var berhasil = false
+        k.byteTotal = arsip.length()
+        try {
+            FileInputStream(arsip).use { masuk ->
+                val buf = ByteArray(PENYANGGA)
+                var nomor = 1
+                var habis = false
+                while (!habis) {
+                    val f = File(induk, namaBagian(arsip.name, nomor))
+                    bagian.add(f)
+                    var tertulis = 0L
+                    BufferedOutputStream(FileOutputStream(f), PENYANGGA).use { keluar ->
+                        while (tertulis < ukuran) {
+                            if (k.batal) throw DibatalkanArsip()
+                            val n = masuk.read(buf, 0, minOf(buf.size.toLong(), ukuran - tertulis).toInt())
+                            if (n < 0) {
+                                habis = true
+                                break
+                            }
+                            keluar.write(buf, 0, n)
+                            tertulis += n
+                            k.byteSelesai += n
+                        }
+                    }
+                    if (tertulis == 0L) {
+                        f.delete()
+                        bagian.removeAt(bagian.size - 1)
+                    }
+                    nomor++
+                }
+            }
+            if (bagian.isEmpty()) throw GagalOperasi("Arsip kosong, tidak ada yang bisa dipisah")
+            if (!arsip.delete()) throw IOException("Arsip asli tidak bisa dihapus setelah dipisah")
+            berhasil = true
+            return bagian
+        } finally {
+            if (!berhasil) bagian.forEach { it.delete() }
+        }
+    }
+
+    /**
+     * Kalau [arsip] adalah salah satu bagian (berakhiran .001, .002, dan seterusnya), menggabungkan semua bagian
+     * ke [folder] dan mengembalikan berkas gabungannya. Kalau bukan bagian, [arsip] dikembalikan apa adanya.
+     * Semua bagian diperiksa dulu: kalau ada yang hilang, tidak ada yang ditulis.
+     */
+    fun siapkanBagian(arsip: File, folder: File): File {
+        val cocok = POLA_BAGIAN.find(arsip.name) ?: return arsip
+        val dasar = cocok.groupValues[1]
+        val induk = arsip.absoluteFile.parentFile ?: throw GagalOperasi("Lokasi arsip tidak jelas")
+        val daftar = ArrayList<File>()
+        var nomor = 1
+        while (File(induk, namaBagian(dasar, nomor)).isFile) {
+            daftar.add(File(induk, namaBagian(dasar, nomor)))
+            nomor++
+        }
+        if (daftar.isEmpty()) throw GagalOperasi("Bagian pertama ${namaBagian(dasar, 1)} tidak ditemukan")
+        for (n in nomor + 1..nomor + 50) {
+            if (File(induk, namaBagian(dasar, n)).isFile) {
+                throw GagalOperasi("Bagian ${"%03d".format(nomor)} hilang. Ekstraksi dibatalkan sebelum menulis apa pun")
+            }
+        }
+        val total = daftar.sumOf { it.length() }
+        folder.mkdirs()
+        if (total > folder.usableSpace) throw GagalOperasi("Ruang tidak cukup untuk menggabung bagian. Perlu ${formatUkuran(total)}")
+        val gabungan = File(folder, dasar)
+        try {
+            BufferedOutputStream(FileOutputStream(gabungan), PENYANGGA).use { keluar ->
+                val buf = ByteArray(PENYANGGA)
+                for (b in daftar) {
+                    FileInputStream(b).use { masuk ->
+                        while (true) {
+                            val n = masuk.read(buf)
+                            if (n < 0) break
+                            keluar.write(buf, 0, n)
+                        }
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            gabungan.delete()
+            throw e
+        }
+        return gabungan
+    }
+
+    // ---------- Ubah isi arsip ----------
+
+    /**
+     * Menambah berkas ke folder [folderDalam] di dalam arsip, dan menghapus entri di [hapus] beserta isinya.
+     * ZIP diubah di tempat lewat zip4j. Format lain ditulis ulang ke berkas sementara, lalu menggantikan arsip asli
+     * setelah berhasil, jadi arsip asli tetap utuh kalau gagal atau dibatalkan.
+     */
+    fun ubahIsi(arsip: File, sandi: CharArray?, tambah: List<File>, folderDalam: String, hapus: Set<String>, k: Kemajuan): HasilOperasi {
+        val format = formatDari(arsip.name) ?: throw GagalOperasi("Format arsip ini belum didukung")
+        if (format == FormatArsip.RAR) throw GagalOperasi("Arsip RAR hanya bisa dibaca, belum bisa diubah")
+        if (format != FormatArsip.ZIP && sandi != null) throw GagalOperasi("Arsip terenkripsi hanya bisa diubah untuk ZIP")
+        return try {
+            if (format == FormatArsip.ZIP) {
+                ubahZip(arsip, sandi, tambah, folderDalam, hapus, k)
+            } else {
+                tulisUlang(arsip, format, tambah, folderDalam, hapus, k)
+            }
+            HasilOperasi(1, emptyList(), false, listOf(arsip))
+        } catch (e: DibatalkanArsip) {
+            HasilOperasi(0, emptyList(), true, emptyList())
+        }
+    }
+
+    private fun ubahZip(arsip: File, sandi: CharArray?, tambah: List<File>, folderDalam: String, hapus: Set<String>, k: Kemajuan) {
+        val zf = try {
+            if (sandi != null) ZipFile(arsip, sandi) else ZipFile(arsip)
+        } catch (e: ZipException) {
+            throw terjemahZip(e, sandi)
+        }
+        zf.isRunInThread = false
+        try {
+            val terenkripsi = zf.fileHeaders.any { it.isEncrypted }
+            val buang = zf.fileHeaders.map { it.fileName }.filter { n -> hapus.any { h -> n == h || n.startsWith("$h/") } }
+            if (buang.isNotEmpty()) zf.removeFiles(buang)
+            for (f in tambah) {
+                if (k.batal) throw DibatalkanArsip()
+                k.nama = f.name
+                val p = ZipParameters()
+                p.compressionMethod = CompressionMethod.DEFLATE
+                p.compressionLevel = CompressionLevel.NORMAL
+                if (terenkripsi) {
+                    p.isEncryptFiles = true
+                    p.encryptionMethod = EncryptionMethod.AES
+                    p.aesKeyStrength = AesKeyStrength.KEY_STRENGTH_256
+                }
+                if (folderDalam.isNotEmpty()) {
+                    if (f.isDirectory) {
+                        p.rootFolderNameInZip = folderDalam
+                    } else {
+                        p.fileNameInZip = "$folderDalam/${f.name}"
+                    }
+                }
+                if (f.isDirectory) zf.addFolder(f, p) else zf.addFile(f, p)
+            }
+        } catch (e: ZipException) {
+            throw GagalOperasi(e.message ?: "Arsip ZIP gagal diubah")
+        } finally {
+            zf.close()
+        }
+    }
+
+    private fun tulisUlang(arsip: File, format: FormatArsip, tambah: List<File>, folderDalam: String, hapus: Set<String>, k: Kemajuan) {
+        val induk = arsip.absoluteFile.parentFile ?: throw GagalOperasi("Lokasi arsip tidak jelas")
+        val sementara = File(induk, ".${arsip.name}.ubah")
+        val cadangan = File(induk, ".${arsip.name}.lama")
+        sementara.delete()
+        cadangan.delete()
+        val (bytesTambah, _) = OperasiBerkas.hitung(tambah)
+        val perlu = arsip.length() + bytesTambah
+        if (perlu > induk.usableSpace) throw GagalOperasi("Ruang tidak cukup untuk menulis ulang arsip. Perlu sekitar ${formatUkuran(perlu)}")
+        k.byteTotal = arsip.length()
+        var sukses = false
+        try {
+            val w: Tulis = if (format == FormatArsip.SEVENZ) TulisSevenZ(sementara) else TulisTar(format, sementara)
+            try {
+                buka(arsip, null).use { pen ->
+                    pen.jalan { e, isi ->
+                        if (k.batal) throw DibatalkanArsip()
+                        if (hapus.any { h -> e.nama == h || e.nama.startsWith("$h/") }) return@jalan
+                        k.nama = e.namaBerkas
+                        if (e.folder) {
+                            w.folder(e.nama, e.ubah)
+                        } else {
+                            w.berkas(e.nama, e.ukuran, e.ubah) { keluar -> isi.salinKe(keluar) }
+                        }
+                    }
+                }
+                for (f in tambah) {
+                    tambahKeTulis(f, if (folderDalam.isEmpty()) f.name else "$folderDalam/${f.name}", w, k)
+                }
+            } finally {
+                w.close()
+            }
+            if (!arsip.renameTo(cadangan)) throw IOException("Arsip asli tidak bisa diganti")
+            if (!sementara.renameTo(arsip)) {
+                cadangan.renameTo(arsip)
+                throw IOException("Arsip baru tidak bisa dipasang. Arsip asli dikembalikan")
+            }
+            cadangan.delete()
+            sukses = true
+        } finally {
+            if (!sukses) sementara.delete()
+        }
+    }
+
+    private fun tambahKeTulis(f: File, nama: String, w: Tulis, k: Kemajuan) {
+        if (k.batal) throw DibatalkanArsip()
+        if (tautan(f)) return
+        if (f.isDirectory) {
+            w.folder(nama, f.lastModified())
+            val isi = f.listFiles() ?: throw IOException("Folder tidak bisa dibaca: ${f.name}")
+            for (a in isi.sortedBy { it.name }) tambahKeTulis(a, "$nama/${a.name}", w, k)
+        } else {
+            k.nama = f.name
+            w.berkas(nama, f.length(), f.lastModified()) { keluar -> salinIsi(f, keluar, k) }
+        }
+    }
+
+    /** Penulis untuk penulisan ulang arsip: entri folder dan berkas, dengan isi lewat callback. */
+    private interface Tulis : AutoCloseable {
+        fun folder(nama: String, ubah: Long)
+        fun berkas(nama: String, ukuran: Long, ubah: Long, isi: (OutputStream) -> Unit)
+    }
+
+    private class TulisTar(format: FormatArsip, hasil: File) : Tulis {
+        private val t: TarArchiveOutputStream = TarArchiveOutputStream(bungkus(format, BufferedOutputStream(FileOutputStream(hasil), PENYANGGA)))
+
+        init {
+            t.setLongFileMode(TarArchiveOutputStream.LONGFILE_POSIX)
+            t.setBigNumberMode(TarArchiveOutputStream.BIGNUMBER_POSIX)
+        }
+
+        override fun folder(nama: String, ubah: Long) {
+            val e = TarArchiveEntry("$nama/")
+            e.setModTime(Date(ubah))
+            t.putArchiveEntry(e)
+            t.closeArchiveEntry()
+        }
+
+        override fun berkas(nama: String, ukuran: Long, ubah: Long, isi: (OutputStream) -> Unit) {
+            val e = TarArchiveEntry(nama)
+            e.setSize(ukuran)
+            e.setModTime(Date(ubah))
+            t.putArchiveEntry(e)
+            isi(t)
+            t.closeArchiveEntry()
+        }
+
+        override fun close() {
+            t.finish()
+            t.close()
+        }
+    }
+
+    private class TulisSevenZ(hasil: File) : Tulis {
+        private val s7 = SevenZOutputFile(hasil)
+
+        override fun folder(nama: String, ubah: Long) {
+            val e = SevenZArchiveEntry()
+            e.name = nama
+            e.setDirectory(true)
+            e.setHasStream(false)
+            e.setLastModifiedDate(Date(ubah))
+            s7.putArchiveEntry(e)
+            s7.closeArchiveEntry()
+        }
+
+        override fun berkas(nama: String, ukuran: Long, ubah: Long, isi: (OutputStream) -> Unit) {
+            val e = SevenZArchiveEntry()
+            e.name = nama
+            e.setDirectory(false)
+            e.setHasStream(true)
+            e.setSize(ukuran)
+            e.setLastModifiedDate(Date(ubah))
+            s7.putArchiveEntry(e)
+            isi(object : OutputStream() {
+                override fun write(b: Int) = s7.write(b)
+                override fun write(b: ByteArray, off: Int, len: Int) = s7.write(b, off, len)
+            })
+            s7.closeArchiveEntry()
+        }
+
+        override fun close() {
+            s7.finish()
+            s7.close()
         }
     }
 }
