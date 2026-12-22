@@ -99,11 +99,27 @@
             android:label="Jelajah"
             android:theme="@style/Theme.Rfile" />
 
+        <!-- Arsip: dari menu RFile, atau "Buka dengan" dari aplikasi lain (Files, Unduhan, pengelola berkas) -->
         <activity
             android:name=".ArsipActivity"
-            android:exported="false"
+            android:exported="true"
             android:label="Arsip"
-            android:theme="@style/Theme.Rfile" />
+            android:theme="@style/Theme.Rfile">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="file" />
+                <data android:scheme="content" />
+                <data android:mimeType="application/zip" />
+                <data android:mimeType="application/x-7z-compressed" />
+                <data android:mimeType="application/x-tar" />
+                <data android:mimeType="application/gzip" />
+                <data android:mimeType="application/x-bzip2" />
+                <data android:mimeType="application/x-xz" />
+                <data android:mimeType="application/zstd" />
+                <data android:mimeType="application/x-rar-compressed" />
+            </intent-filter>
+        </activity>
 
         <!-- Sampah: berkas yang dihapus dari Jelajah, bisa dipulihkan -->
         <activity
