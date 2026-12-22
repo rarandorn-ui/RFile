@@ -381,11 +381,28 @@ class ArsipActivity : DasarActivity() {
             return
         }
         bawah.visibility = View.VISIBLE
+        bawah.addView(Ui.tombol(this, "Uji arsip", GayaTombol.GARIS, Ik.shield) { ujiArsip() }, LinearLayout.LayoutParams(Ui.ISI, Ui.BUNGKUS))
         if (dipilih.isEmpty()) {
             bawah.addView(Ui.tombol(this, "Ekstrak semua", GayaTombol.UTAMA, Ik.download) { pilihTempat(null) }, LinearLayout.LayoutParams(Ui.ISI, Ui.BUNGKUS))
         } else {
             bawah.addView(Ui.tombol(this, "Ekstrak ${dipilih.size} pilihan", GayaTombol.UTAMA, Ik.download) { pilihTempat(dipilih.toSet()) }, LinearLayout.LayoutParams(Ui.ISI, Ui.BUNGKUS))
         }
+    }
+
+    /** Membaca semua isi arsip di latar belakang, lalu melaporkan hasilnya. */
+    private fun ujiArsip() {
+        val kata = sandi
+        Thread {
+            val pesan = try {
+                val jumlah = ArsipEngine.uji(arsip, kata)
+                "Tidak ada error saat membaca. Semua $jumlah berkas bisa dibaca sampai habis."
+            } catch (e: Exception) {
+                "Ada masalah pada arsip: ${e.message ?: "tidak diketahui"}"
+            }
+            utama.post {
+                AlertDialog.Builder(this).setTitle("Uji arsip").setMessage(pesan).setPositiveButton("Mengerti", null).show()
+            }
+        }.start()
     }
 
     // ---------- Daftar ----------

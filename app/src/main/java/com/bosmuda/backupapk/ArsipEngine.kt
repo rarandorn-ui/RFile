@@ -142,6 +142,23 @@ object ArsipEngine {
 
     // ---------- Membuka arsip ----------
 
+    /**
+     * Membaca semua isi arsip sampai habis. Error dilempar kalau ada bagian yang rusak atau sandinya salah.
+     * Mengembalikan jumlah berkas yang berhasil dibaca. Belum memeriksa CRC tiap format.
+     */
+    fun uji(arsip: File, sandi: CharArray?): Int {
+        var jumlah = 0
+        buka(arsip, sandi).use { p ->
+            p.jalan { e, isi ->
+                if (!e.folder) {
+                    isi.salinKe(BuangKeluaran)
+                    jumlah++
+                }
+            }
+        }
+        return jumlah
+    }
+
     private fun buka(arsip: File, sandi: CharArray?): Penelusur {
         val f = formatDari(arsip.name) ?: throw ArsipRusak("Format arsip ini belum didukung")
         return when (f) {
@@ -668,4 +685,10 @@ object ArsipEngine {
             t.finish()
         }
     }
+}
+
+/** Keluaran yang dibuang, dipakai saat uji arsip hanya perlu membaca isinya. */
+private object BuangKeluaran : OutputStream() {
+    override fun write(b: Int) {}
+    override fun write(b: ByteArray, off: Int, len: Int) {}
 }

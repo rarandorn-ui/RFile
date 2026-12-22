@@ -40,6 +40,7 @@ class JelajahActivity : DasarActivity(), IndeksPenyimpanan.Pantau {
         const val EXTRA_AKAR_LEPAS = "akarLepas"
         private const val PREF = "pengaturan"
         private const val KUNCI_TERSEMBUNYI = "jelajah_tersembunyi"
+        private const val KUNCI_FAVORIT = "jelajah_favorit"
 
         fun folder(ctx: Context, jalur: String?): Intent =
             Intent(ctx, JelajahActivity::class.java).apply { if (jalur != null) putExtra(EXTRA_JALUR, jalur) }
@@ -587,7 +588,9 @@ class JelajahActivity : DasarActivity(), IndeksPenyimpanan.Pantau {
         val istilah = cari.lowercase().split(Regex("\\s+")).filter { it.isNotEmpty() }
         val ekstensi = istilah.filter { it.length > 1 && it.startsWith(".") }.map { it.substring(1) }
         val jenis = istilah.mapNotNull { t -> Kategori.values().firstOrNull { it != Kategori.LAIN && (it.label.lowercase() == t || it.name.lowercase() == t) } }
-        val kata = istilah.filter { t -> !(t.length > 1 && t.startsWith(".")) && Kategori.values().none { it != Kategori.LAIN && (it.label.lowercase() == t || it.name.lowercase() == t) } }
+        val kata = istilah.filter { t -> !t.contains('*') && !t.contains('?') && !(t.length > 1 && t.startsWith(".")) && Kategori.values().none { it != Kategori.LAIN && (it.label.lowercase() == t || it.name.lowercase() == t) } }
+        // Pola wildcard: * berarti sembarang teks, ? berarti satu karakter. Contoh: *.zip, foto_*
+        val pola = istilah.filter { it.contains('*') || it.contains('?') }
         val awalan = if (m == Mode.FOLDER && f != null) f.path + "/" else null
         val batasDaftar = if (m == Mode.DAFTAR) daftarSumber.toHashSet() else null
         val hasil = ArrayList<ItemBerkas>()
@@ -606,6 +609,7 @@ class JelajahActivity : DasarActivity(), IndeksPenyimpanan.Pantau {
             if (batasDaftar != null && e.jalur !in batasDaftar) continue
             if (!tersembunyi && (e.nama.startsWith(".") || e.jalur.contains("/."))) continue
             if (jenis.isNotEmpty() && e.jenis !in jenis) continue
+            if (pola.isNotEmpty() && pola.any { !cocokPola(e.nama.lowercase(), it) }) continue
             if (ekstensi.isNotEmpty() && ekstensi.none { Kategori.ekstensiDari(e.nama) == it }) continue
             if (kata.isNotEmpty()) {
                 val n = e.nama.lowercase()
@@ -731,16 +735,64 @@ class JelajahActivity : DasarActivity(), IndeksPenyimpanan.Pantau {
         PembukaBerkas.buka(this, item.file, saudara)
     }
 
+    // Posisi item terakhir yang dipilih, dipakai sebagai awal untuk pilih rentang
+    private var jangkarPilih = -1
+
     private fun tekanLama(item: ItemBerkas) {
         if (pilihFolder) return
         if (item.lokasi != null && item.folder && mode == Mode.FOLDER && folder == null) return
+        val pos = tampil.indexOfFirst { it.jalur == item.jalur }
+        val jangkar = jangkarPilih
+        // Tekan lama item lain setelah ada pilihan: pilih semua item di antara keduanya
+        if (pos >= 0 && jangkar in tampil.indices && jangkar != pos && tampil[jangkar].jalur in dipilih) {
+            for (i in minOf(jangkar, pos)..maxOf(jangkar, pos)) dipilih.add(tampil[i].jalur)
+            jangkarPilih = pos
+            adapter.notifyDataSetChanged()
+            perbaruiKepala()
+            return
+        }
         gantiPilihan(item)
     }
 
     private fun gantiPilihan(item: ItemBerkas) {
         if (!dipilih.add(item.jalur)) dipilih.remove(item.jalur)
+        jangkarPilih = if (item.jalur in dipilih) tampil.indexOfFirst { it.jalur == item.jalur } else -1
         adapter.notifyDataSetChanged()
         perbaruiKepala()
+    }
+
+    /**
+     * Shortcut keyboard: Ctrl+A pilih semua, Ctrl+C salin, Ctrl+X potong, Ctrl+V tempel, dan Del hapus.
+     * Tidak aktif saat kolom cari sedang diketik, supaya tombol itu tetap bisa dipakai untuk mengetik.
+     */
+    override fun onKeyDown(keyCode: Int, event: android.view.KeyEvent?): Boolean {
+        if (currentFocus is android.widget.EditText || pilihFolder) return super.onKeyDown(keyCode, event)
+        val ctrl = event?.isCtrlPressed == true
+        when {
+            ctrl && keyCode == android.view.KeyEvent.KEYCODE_A -> {
+                tampil.forEach { dipilih.add(it.jalur) }
+                adapter.notifyDataSetChanged()
+                perbaruiKepala()
+                return true
+            }
+            ctrl && keyCode == android.view.KeyEvent.KEYCODE_C && dipilih.isNotEmpty() -> {
+                salinPotong(false)
+                return true
+            }
+            ctrl && keyCode == android.view.KeyEvent.KEYCODE_X && dipilih.isNotEmpty() -> {
+                salinPotong(true)
+                return true
+            }
+            ctrl && keyCode == android.view.KeyEvent.KEYCODE_V -> {
+                tempel()
+                return true
+            }
+            (keyCode == android.view.KeyEvent.KEYCODE_DEL || keyCode == android.view.KeyEvent.KEYCODE_FORWARD_DEL) && dipilih.isNotEmpty() -> {
+                hapus()
+                return true
+            }
+        }
+        return super.onKeyDown(keyCode, event)
     }
 
     private fun pilihSemuaToggle() {
@@ -784,10 +836,43 @@ class JelajahActivity : DasarActivity(), IndeksPenyimpanan.Pantau {
                 },
             )
             if (folder != null) pilihan.add(Lembar.Pilihan(Ik.folderplus, "Folder baru") { folderBaru() })
+            folder?.let { f ->
+                val sudah = f.path in ambilFavorit()
+                pilihan.add(Lembar.Pilihan(Ik.heart, if (sudah) "Hapus dari favorit" else "Tambah ke favorit") { ubahFavorit(f.path, !sudah) })
+            }
         }
+        pilihan.add(Lembar.Pilihan(Ik.heart, "Favorit") { menuFavorit() })
         pilihan.add(Lembar.Pilihan(Ik.sel, "Pilih semua") { tampil.forEach { dipilih.add(it.jalur) }; adapter.notifyDataSetChanged(); perbaruiKepala() })
         pilihan.add(Lembar.Pilihan(Ik.refresh, "Muat ulang") { IndeksPenyimpanan.segarkan(this); muat() })
         Lembar.menu(this, null, pilihan)
+    }
+
+    /** Daftar folder favorit, disimpan di perangkat ini. Satu jalur per baris. */
+    private fun ambilFavorit(): List<String> =
+        getSharedPreferences(PREF, MODE_PRIVATE).getString(KUNCI_FAVORIT, null)
+            ?.split('\n')?.filter { it.isNotEmpty() }.orEmpty()
+
+    private fun ubahFavorit(jalur: String, tambah: Boolean) {
+        val daftar = ambilFavorit().toMutableList()
+        if (tambah) {
+            if (jalur !in daftar) daftar.add(jalur)
+        } else {
+            daftar.remove(jalur)
+        }
+        getSharedPreferences(PREF, MODE_PRIVATE).edit().putString(KUNCI_FAVORIT, daftar.joinToString("\n")).apply()
+        Ui.toast(this, if (tambah) "Ditambahkan ke favorit" else "Dihapus dari favorit")
+    }
+
+    private fun menuFavorit() {
+        val daftar = ambilFavorit().filter { File(it).isDirectory }
+        if (daftar.isEmpty()) {
+            Ui.toast(this, "Belum ada folder favorit. Buka folder, lalu pilih Tambah ke favorit.")
+            return
+        }
+        val pilihan = daftar.map { p ->
+            Lembar.Pilihan(Ik.folder, File(p).name.ifEmpty { p }) { startActivity(JelajahActivity.folder(this, p)) }
+        }
+        Lembar.menu(this, "Favorit", pilihan)
     }
 
     private fun menuUrut() {
@@ -1011,4 +1096,18 @@ class JelajahActivity : DasarActivity(), IndeksPenyimpanan.Pantau {
             else -> Ui.toast(this, "${hasil.berhasil} item $kata")
         }
     }
+}
+
+/** Mencocokkan nama berkas dengan pola wildcard: * sembarang teks, ? satu karakter. Karakter lain dicocokkan apa adanya. */
+private fun cocokPola(nama: String, pola: String): Boolean {
+    val regex = buildString {
+        for (c in pola) append(
+            when (c) {
+                '*' -> ".*"
+                '?' -> "."
+                else -> Regex.escape(c.toString())
+            }
+        )
+    }
+    return Regex(regex).matches(nama)
 }
