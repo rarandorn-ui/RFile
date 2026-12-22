@@ -3,6 +3,7 @@ package com.bosmuda.backupapk
 import android.content.res.ColorStateList
 import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Bundle
 import android.provider.OpenableColumns
@@ -15,6 +16,9 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.BaseAdapter
+import android.widget.FrameLayout
+import android.widget.GridView
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ListView
 import android.widget.ProgressBar
@@ -28,9 +32,10 @@ import java.io.IOException
 import java.util.Locale
 
 /**
- * Menjelajah isi Google Drive: daftar folder dan berkas, masuk ke folder, dan kembali naik.
- * Bisa unggah dari HP, unduh ke HP, buat folder, dan pindah ke Sampah Drive.
- * Ganti nama dan pindah folder belum tersedia di tahap ini.
+ * Menjelajah isi Google Drive dengan susunan mirip Drive resmi: tampilan grid atau daftar,
+ * tombol Baru untuk unggah dan folder baru, dan menu bawah.
+ * Unggah, unduh, buat folder, dan pindah ke Sampah Drive sudah berfungsi.
+ * Pencarian, urutan, tab Komputer, kamera, dan menu bawah masih nonaktif.
  */
 class DriveJelajahActivity : DasarActivity() {
 
@@ -43,19 +48,31 @@ class DriveJelajahActivity : DasarActivity() {
     private var isi: List<BerkasDrive> = emptyList()
     private var nomorMuat = 0
 
+    /** True: tampilan grid seperti Drive resmi. False: tampilan daftar. */
+    private var tampilGrid = true
+    private var menuBaruTerbuka = false
+
     /** Hanya satu tugas unggah, unduh, atau buat folder yang berjalan dalam satu waktu. */
     @Volatile private var tugasAktif = false
     @Volatile private var batalTugas = false
 
-    private lateinit var kepala: KepalaLayar
+    private lateinit var tombolKiri: FrameLayout
+    private lateinit var ikonKiri: ImageView
+    private lateinit var avatarView: TextView
     private lateinit var jalurView: TextView
+    private lateinit var ikonMode: ImageView
     private lateinit var kartuKerja: LinearLayout
     private lateinit var kartuNama: TextView
     private lateinit var kartuSub: TextView
     private lateinit var kartuBar: ProgressBar
-    private lateinit var aksiBar: LinearLayout
     private lateinit var pesanBox: LinearLayout
     private lateinit var daftar: ListView
+    private lateinit var kisi: GridView
+    private lateinit var fabKolom: LinearLayout
+    private lateinit var fabMenu: LinearLayout
+    private lateinit var fabKamera: View
+    private lateinit var fabIkon: ImageView
+    private lateinit var fabLabel: TextView
 
     private val masukUlang = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { hasil ->
         runCatching {
@@ -74,16 +91,17 @@ class DriveJelajahActivity : DasarActivity() {
 
         val akar = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
 
-        kepala = KepalaLayar(this) { naik() }
-        kepala.judul.text = "Google Drive"
-        kepala.sub.text = "Akun tersambung"
-        akar.addView(kepala, LinearLayout.LayoutParams(Ui.ISI, Ui.BUNGKUS))
+        akar.addView(bilahAtas(), LinearLayout.LayoutParams(Ui.ISI, Ui.BUNGKUS))
+        akar.addView(bilahTab(), LinearLayout.LayoutParams(Ui.ISI, Ui.BUNGKUS))
 
         jalurView = Ui.teks(this, "", 12f, cTeks2, satuBaris = true).apply {
             ellipsize = TextUtils.TruncateAt.START
-            setPadding(dp(16), dp(2), dp(16), dp(10))
+            setPadding(dp(16), dp(8), dp(16), dp(2))
+            visibility = View.GONE
         }
         akar.addView(jalurView, LinearLayout.LayoutParams(Ui.ISI, Ui.BUNGKUS))
+
+        akar.addView(bilahUrut(), LinearLayout.LayoutParams(Ui.ISI, Ui.BUNGKUS))
 
         kartuNama = Ui.teks(this, "", 13f, cTeks, tebal = true, satuBaris = true)
         kartuSub = Ui.teks(this, "", 11.5f, cTeks2, satuBaris = true).apply { setPadding(0, dp(3), 0, 0) }
@@ -111,31 +129,13 @@ class DriveJelajahActivity : DasarActivity() {
             bottomMargin = dp(6)
         })
 
-        aksiBar = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            setPadding(dp(14), dp(4), dp(14), dp(10))
-        }
-        aksiBar.addView(
-            Ui.tombol(this, "Unggah", GayaTombol.UTAMA) { pilihUnggah() },
-            LinearLayout.LayoutParams(0, Ui.BUNGKUS, 1f).apply { marginEnd = dp(4) },
-        )
-        aksiBar.addView(
-            Ui.tombol(this, "Folder baru", GayaTombol.GARIS) { tanyaFolderBaru() },
-            LinearLayout.LayoutParams(0, Ui.BUNGKUS, 1f).apply { marginStart = dp(4) },
-        )
-        akar.addView(aksiBar, LinearLayout.LayoutParams(Ui.ISI, Ui.BUNGKUS))
-
-        pesanBox = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(dp(18), dp(28), dp(18), dp(24))
-            visibility = View.GONE
-        }
-        akar.addView(pesanBox, LinearLayout.LayoutParams(Ui.ISI, Ui.BUNGKUS))
+        val konten = FrameLayout(this)
 
         daftar = ListView(this).apply {
             divider = ColorDrawable(cGaris)
             dividerHeight = dp(1)
+            setClipToPadding(false)
+            setPadding(0, 0, 0, dp(120))
             visibility = View.GONE
             adapter = Daftar()
             setOnItemClickListener { _, _, posisi, _ -> bukaBaris(isi[posisi]) }
@@ -144,27 +144,337 @@ class DriveJelajahActivity : DasarActivity() {
                 true
             }
         }
-        akar.addView(daftar, LinearLayout.LayoutParams(Ui.ISI, 0, 1f))
+        konten.addView(daftar, FrameLayout.LayoutParams(Ui.ISI, Ui.ISI))
 
-        akar.addView(
-            Ui.teks(this, "Ganti nama dan pindah folder belum tersedia di tahap ini.", 11.5f, cTeks3).apply {
-                gravity = Gravity.CENTER
-                setPadding(dp(16), dp(8), dp(16), dp(12))
-            },
-            LinearLayout.LayoutParams(Ui.ISI, Ui.BUNGKUS),
-        )
+        kisi = GridView(this).apply {
+            setNumColumns(2)
+            setHorizontalSpacing(dp(10))
+            setVerticalSpacing(dp(10))
+            setStretchMode(GridView.STRETCH_COLUMN_WIDTH)
+            setClipToPadding(false)
+            setPadding(dp(12), dp(4), dp(12), dp(120))
+            visibility = View.GONE
+            adapter = Kisi()
+            setOnItemClickListener { _, _, posisi, _ -> bukaBaris(isi[posisi]) }
+            setOnItemLongClickListener { _, _, posisi, _ ->
+                tampilMenu(isi[posisi])
+                true
+            }
+        }
+        konten.addView(kisi, FrameLayout.LayoutParams(Ui.ISI, Ui.ISI))
+
+        pesanBox = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(dp(18), dp(28), dp(18), dp(24))
+            visibility = View.GONE
+        }
+        konten.addView(pesanBox, FrameLayout.LayoutParams(Ui.ISI, Ui.BUNGKUS, Gravity.TOP))
+
+        fabKolom = bangunFab()
+        val lpFab = FrameLayout.LayoutParams(Ui.BUNGKUS, Ui.BUNGKUS, Gravity.END or Gravity.BOTTOM)
+        lpFab.setMargins(0, 0, dp(16), dp(16))
+        konten.addView(fabKolom, lpFab)
+
+        akar.addView(konten, LinearLayout.LayoutParams(Ui.ISI, 0, 1f))
+        akar.addView(Ui.garisPemisah(this))
+        akar.addView(bilahBawah(), LinearLayout.LayoutParams(Ui.ISI, Ui.BUNGKUS))
         pasangTampilan(akar)
 
         onBackPressedDispatcher.addCallback(
             this,
             object : OnBackPressedCallback(true) {
                 override fun handleOnBackPressed() {
+                    if (menuBaruTerbuka) {
+                        tutupMenuBaru()
+                        return
+                    }
                     naik()
                 }
             },
         )
+        terapkanMode()
+        perbaruiFab()
         muat()
     }
+
+    // ---------- Susunan layar ----------
+
+    /** Bilah atas: tombol menu (atau panah kembali di dalam folder), kolom cari, dan avatar akun. */
+    private fun bilahAtas(): LinearLayout {
+        tombolKiri = Ui.tombolIkon(this, Ik.menu, cTeks) { tekanKiri() }
+        ikonKiri = tombolKiri.getChildAt(0) as ImageView
+
+        val pencari = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(12), 0, dp(12), 0)
+            minimumHeight = dp(42)
+            background = Ui.panel(this@DriveJelajahActivity, cPanel, cGaris, 10)
+            addView(Ui.ikon(this@DriveJelajahActivity, Ik.search, 18, cTeks2))
+            addView(
+                Ui.teks(this@DriveJelajahActivity, "Telusuri di Drive", 14f, cTeks2, satuBaris = true),
+                LinearLayout.LayoutParams(Ui.BUNGKUS, Ui.BUNGKUS).apply { marginStart = dp(10) },
+            )
+        }
+        belumAda(pencari, "Pencarian belum tersedia di RFile")
+
+        avatarView = Ui.teks(this, "?", 15f, cDiAksen, tebal = true).apply {
+            gravity = Gravity.CENTER
+            background = lingkaran(cAksen)
+        }
+        avatarView.setOnClickListener {
+            val email = DriveAkun.emailTersambung(this) ?: "belum tersambung"
+            Ui.toast(this, "Akun: $email")
+        }
+
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(4), dp(10), dp(14), dp(8))
+            addView(tombolKiri)
+            addView(
+                pencari,
+                LinearLayout.LayoutParams(0, Ui.BUNGKUS, 1f).apply {
+                    marginStart = dp(4)
+                    marginEnd = dp(10)
+                },
+            )
+            addView(avatarView, LinearLayout.LayoutParams(dp(36), dp(36)))
+        }
+    }
+
+    /** Dua tab: Drive Saya (aktif) dan Komputer (belum ada). */
+    private fun bilahTab(): LinearLayout {
+        val tabDrive = tabItem("Drive Saya", true).apply { setOnClickListener { keAkar() } }
+        val tabKomputer = tabItem("Komputer", false)
+        belumAda(tabKomputer, "Tab Komputer belum tersedia di RFile")
+
+        val deret = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            addView(tabDrive, LinearLayout.LayoutParams(0, Ui.BUNGKUS, 1f))
+            addView(tabKomputer, LinearLayout.LayoutParams(0, Ui.BUNGKUS, 1f))
+        }
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(deret, LinearLayout.LayoutParams(Ui.ISI, Ui.BUNGKUS))
+            addView(Ui.garisPemisah(this@DriveJelajahActivity))
+        }
+    }
+
+    private fun tabItem(judul: String, aktif: Boolean): LinearLayout {
+        val warna = if (aktif) cAksen else cTeks2
+        val teks = Ui.teks(this, judul, 14f, warna, tebal = aktif).apply {
+            gravity = Gravity.CENTER
+            setPadding(0, dp(12), 0, dp(10))
+        }
+        val garisBawah = View(this).apply {
+            setBackgroundColor(if (aktif) cAksen else 0x00000000)
+        }
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            addView(teks, LinearLayout.LayoutParams(Ui.ISI, Ui.BUNGKUS))
+            addView(garisBawah, LinearLayout.LayoutParams(Ui.ISI, dp(3)))
+        }
+    }
+
+    /** Baris urutan dan tombol ganti tampilan grid atau daftar. */
+    private fun bilahUrut(): LinearLayout {
+        val urut = Ui.chip(this, "Nama ↑", false) {
+            Ui.toast(this, "Daftar diurutkan menurut nama, folder dulu")
+        }
+        val tombolMode = Ui.tombolIkon(this, Ik.grid, cTeks2) { gantiMode() }
+        ikonMode = tombolMode.getChildAt(0) as ImageView
+
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(14), dp(10), dp(8), dp(6))
+            addView(urut, LinearLayout.LayoutParams(Ui.BUNGKUS, Ui.BUNGKUS))
+            addView(View(this@DriveJelajahActivity), LinearLayout.LayoutParams(0, 0, 1f))
+            addView(tombolMode)
+        }
+    }
+
+    /** Menu bawah: Beranda, Berbintang, Dibagikan (belum ada), dan File (aktif, kembali ke Drive saya). */
+    private fun bilahBawah(): LinearLayout {
+        val beranda = itemNav(Ik.home, "Beranda", false)
+        belumAda(beranda, "Beranda belum tersedia di RFile")
+        val berbintang = itemNav(Ik.star, "Berbintang", false)
+        belumAda(berbintang, "Berbintang belum tersedia di RFile")
+        val dibagikan = itemNav(Ik.user, "Dibagikan", false)
+        belumAda(dibagikan, "Dibagikan belum tersedia di RFile")
+        val berkasNav = itemNav(Ik.folder, "File", true)
+        berkasNav.setOnClickListener { keAkar() }
+
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setBackgroundColor(cPanel)
+            setPadding(dp(8), dp(6), dp(8), dp(8))
+            addView(beranda, LinearLayout.LayoutParams(0, Ui.BUNGKUS, 1f))
+            addView(berbintang, LinearLayout.LayoutParams(0, Ui.BUNGKUS, 1f))
+            addView(dibagikan, LinearLayout.LayoutParams(0, Ui.BUNGKUS, 1f))
+            addView(berkasNav, LinearLayout.LayoutParams(0, Ui.BUNGKUS, 1f))
+        }
+    }
+
+    private fun itemNav(ikon: Int, label: String, aktif: Boolean): LinearLayout {
+        val warna = if (aktif) cAksen else cTeks2
+        val ikonView = Ui.ikon(this, ikon, 22, warna)
+        val teks = Ui.teks(this, label, 11f, warna, tebal = aktif).apply { gravity = Gravity.CENTER }
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(dp(4), dp(8), dp(4), dp(8))
+            if (aktif) background = Ui.panel(this@DriveJelajahActivity, cAksenLembut, cAksen, 8)
+            addView(ikonView)
+            addView(teks, LinearLayout.LayoutParams(Ui.BUNGKUS, Ui.BUNGKUS).apply { topMargin = dp(3) })
+        }
+    }
+
+    /** Tombol Baru dengan menu Unggah berkas dan Folder baru. Tombol kamera belum tersedia. */
+    private fun bangunFab(): LinearLayout {
+        fabMenu = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(6), dp(6), dp(6), dp(6))
+            background = Ui.panel(this@DriveJelajahActivity, cPanel2, cGaris, 10)
+            visibility = View.GONE
+            addView(
+                barisMenu(Ik.upload, "Unggah berkas") { pilihUnggah() },
+                LinearLayout.LayoutParams(Ui.ISI, Ui.BUNGKUS),
+            )
+            addView(
+                barisMenu(Ik.folderplus, "Folder baru") { tanyaFolderBaru() },
+                LinearLayout.LayoutParams(Ui.ISI, Ui.BUNGKUS),
+            )
+        }
+
+        val kamera = FrameLayout(this).apply {
+            background = lingkaran(cPanel2, cGaris)
+            addView(
+                Ui.ikon(this@DriveJelajahActivity, Ik.camera, 22, cTeks2),
+                FrameLayout.LayoutParams(dp(22), dp(22), Gravity.CENTER),
+            )
+        }
+        belumAda(kamera, "Kamera belum tersedia di RFile")
+        fabKamera = kamera
+
+        fabIkon = Ui.ikon(this, Ik.plus, 20, cDiAksen)
+        fabLabel = Ui.teks(this, "Baru", 14f, cDiAksen, tebal = true)
+        val tombolBaru = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            minimumHeight = dp(50)
+            setPadding(dp(16), 0, dp(20), 0)
+            background = Ui.panel(this@DriveJelajahActivity, cAksen, 0, 10)
+            isClickable = true
+            isFocusable = true
+            addView(fabIkon)
+            addView(fabLabel, LinearLayout.LayoutParams(Ui.BUNGKUS, Ui.BUNGKUS).apply { marginStart = dp(8) })
+            setOnClickListener { bukaTutupMenu() }
+        }
+
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.END
+            addView(fabMenu, LinearLayout.LayoutParams(Ui.BUNGKUS, Ui.BUNGKUS).apply { bottomMargin = dp(12) })
+            addView(fabKamera, LinearLayout.LayoutParams(dp(52), dp(52)).apply { bottomMargin = dp(12) })
+            addView(tombolBaru, LinearLayout.LayoutParams(Ui.BUNGKUS, Ui.BUNGKUS))
+        }
+    }
+
+    /** Satu baris di menu Baru. Menu ditutup dulu, lalu tindakannya dijalankan. */
+    private fun barisMenu(ikon: Int, label: String, aksi: () -> Unit): View = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        minimumHeight = dp(46)
+        setPadding(dp(12), dp(8), dp(18), dp(8))
+        background = Ui.panelTekan(this@DriveJelajahActivity, cPanel2, 8)
+        isClickable = true
+        isFocusable = true
+        addView(Ui.ikon(this@DriveJelajahActivity, ikon, 20, cTeks2))
+        addView(
+            Ui.teks(this@DriveJelajahActivity, label, 14f, cTeks),
+            LinearLayout.LayoutParams(Ui.BUNGKUS, Ui.BUNGKUS).apply { marginStart = dp(12) },
+        )
+        setOnClickListener {
+            tutupMenuBaru()
+            aksi()
+        }
+    }
+
+    private fun lingkaran(warna: Int, garis: Int? = null): GradientDrawable {
+        val gambar = GradientDrawable()
+        gambar.setShape(GradientDrawable.OVAL)
+        gambar.setColor(warna)
+        if (garis != null) gambar.setStroke(dp(1), garis)
+        return gambar
+    }
+
+    /** Tombol yang belum ada di RFile: tampil pudar, dan kalau diketuk menjelaskan kenapa belum bisa dipakai. */
+    private fun belumAda(v: View, pesan: String) {
+        v.alpha = 0.55f
+        v.setOnClickListener { Ui.toast(this, pesan) }
+    }
+
+    // ---------- Tampilan grid dan daftar, menu Baru, dan tombol kiri ----------
+
+    private fun gantiMode() {
+        tampilGrid = !tampilGrid
+        terapkanMode()
+    }
+
+    /** Menampilkan grid atau daftar sesuai pilihan. Kalau pesan sedang tampil, keduanya tetap disembunyikan. */
+    private fun terapkanMode() {
+        val adaIsi = pesanBox.visibility != View.VISIBLE
+        daftar.visibility = if (adaIsi && !tampilGrid) View.VISIBLE else View.GONE
+        kisi.visibility = if (adaIsi && tampilGrid) View.VISIBLE else View.GONE
+        ikonMode.setImageResource(if (tampilGrid) Ik.grid else Ik.list)
+    }
+
+    private fun bukaTutupMenu() {
+        menuBaruTerbuka = !menuBaruTerbuka
+        perbaruiFab()
+    }
+
+    private fun tutupMenuBaru() {
+        menuBaruTerbuka = false
+        perbaruiFab()
+    }
+
+    private fun perbaruiFab() {
+        fabMenu.visibility = if (menuBaruTerbuka) View.VISIBLE else View.GONE
+        fabKamera.visibility = if (menuBaruTerbuka) View.GONE else View.VISIBLE
+        fabIkon.setImageResource(if (menuBaruTerbuka) Ik.x else Ik.plus)
+        fabLabel.text = if (menuBaruTerbuka) "Tutup" else "Baru"
+    }
+
+    /** Di dalam folder, tombol kiri jadi panah kembali. Di Drive saya, tombol menu belum ada. */
+    private fun perbaruiKiri() {
+        val didalamFolder = tumpukan.size > 1
+        ikonKiri.setImageResource(if (didalamFolder) Ik.back else Ik.menu)
+        tombolKiri.alpha = if (didalamFolder) 1f else 0.55f
+    }
+
+    private fun tekanKiri() {
+        if (tumpukan.size > 1) naik() else Ui.toast(this, "Menu belum tersedia di RFile")
+    }
+
+    /** Kembali ke Drive saya (folder akar). Tidak bisa dipakai saat ada tugas yang berjalan. */
+    private fun keAkar() {
+        if (tugasMasihJalan()) return
+        while (tumpukan.size > 1) tumpukan.removeAt(tumpukan.size - 1)
+        muat()
+    }
+
+    /** Menampilkan email akun yang tersambung di avatar (huruf pertama). */
+    private fun perbaruiAkun() {
+        val email = DriveAkun.emailTersambung(this)
+        avatarView.text = (email?.take(1) ?: "?").uppercase(Locale.ROOT)
+    }
+
+    // ---------- Navigasi dan pemuatan ----------
 
     /** Naik satu tingkat. Di Drive saya, layar ditutup. Ditahan selama ada tugas yang berjalan. */
     private fun naik() {
@@ -188,7 +498,9 @@ class DriveJelajahActivity : DasarActivity() {
         val nomor = ++nomorMuat
         val induk = tumpukan.last().id
         perbaruiJalur()
-        aksiBar.visibility = View.VISIBLE
+        perbaruiKiri()
+        perbaruiAkun()
+        fabKolom.visibility = View.VISIBLE
         tampilPesan("Memuat daftar file", "Mohon tunggu sebentar.", emptyList())
         Thread {
             val hasil = runCatching { DriveApi.daftarIsi(this@DriveJelajahActivity, induk) }
@@ -208,21 +520,25 @@ class DriveJelajahActivity : DasarActivity() {
 
     private fun tampilIsi(daftarBaru: List<BerkasDrive>) {
         isi = daftarBaru
-        val sub = if (tumpukan.size == 1) "Akun tersambung" else "${tumpukan.last().nama} · ${formatAngka(isi.size)} item"
-        kepala.sub.text = sub
         if (isi.isEmpty()) {
-            tampilPesan("Folder ini kosong", "Belum ada file atau folder di sini. Pakai tombol Unggah atau Folder baru.", emptyList())
+            tampilPesan(
+                "Folder ini kosong",
+                "Belum ada file atau folder di sini. Pakai tombol Baru untuk mengunggah berkas atau membuat folder.",
+                emptyList(),
+            )
             return
         }
         pesanBox.visibility = View.GONE
-        daftar.visibility = View.VISIBLE
+        terapkanMode()
         (daftar.adapter as BaseAdapter).notifyDataSetChanged()
+        (kisi.adapter as BaseAdapter).notifyDataSetChanged()
         daftar.setSelection(0)
+        kisi.setSelection(0)
     }
 
     private fun tampilSesiHabis() {
-        kepala.sub.text = "Belum bisa dibuka"
-        aksiBar.visibility = View.GONE
+        tutupMenuBaru()
+        fabKolom.visibility = View.GONE
         tampilPesan(
             "Sesi Google sudah habis",
             "Daftar file tidak bisa dimuat. Sambungkan ulang akun Google untuk melanjutkan. Tidak ada kata sandi yang disimpan di RFile.",
@@ -234,7 +550,8 @@ class DriveJelajahActivity : DasarActivity() {
     }
 
     private fun tampilGagal(galat: Throwable) {
-        kepala.sub.text = "Belum bisa dibuka"
+        tutupMenuBaru()
+        fabKolom.visibility = View.GONE
         tampilPesan(
             "Daftar file tidak bisa dimuat",
             "Periksa koneksi internet, lalu coba lagi. Detail: ${galat.message ?: galat.javaClass.simpleName}",
@@ -245,9 +562,10 @@ class DriveJelajahActivity : DasarActivity() {
         )
     }
 
-    /** Menampilkan pesan di tengah layar, dengan tombol bila ada. Daftar disembunyikan. */
+    /** Menampilkan pesan di tengah layar, dengan tombol bila ada. Grid dan daftar disembunyikan. */
     private fun tampilPesan(judul: String, rincian: String, aksi: List<Aksi>) {
         daftar.visibility = View.GONE
+        kisi.visibility = View.GONE
         pesanBox.removeAllViews()
         pesanBox.addView(
             Ui.teks(this, judul, 15f, cTeks, tebal = true).apply { gravity = Gravity.CENTER },
@@ -498,8 +816,9 @@ class DriveJelajahActivity : DasarActivity() {
         kartuKerja.visibility = View.GONE
     }
 
-    /** Jalur seperti "Drive saya › Foto Liburan". Folder yang sedang dibuka ditandai warna aksen. */
+    /** Jalur seperti "Drive saya › Foto Liburan". Hanya tampil di dalam folder. */
     private fun perbaruiJalur() {
+        jalurView.visibility = if (tumpukan.size > 1) View.VISIBLE else View.GONE
         val teks = SpannableStringBuilder()
         tumpukan.forEachIndexed { i, p ->
             if (i > 0) teks.append(" › ")
@@ -513,7 +832,7 @@ class DriveJelajahActivity : DasarActivity() {
         jalurView.text = teks
     }
 
-    /** Label jenis untuk ikon kotak di kiri baris, dan warnanya. */
+    /** Label jenis untuk ikon kotak di kiri baris (dan di kartu grid), dan warnanya. */
     private fun jenisTampil(b: BerkasDrive): Pair<String, Int> = when {
         b.isFolder -> "DIR" to cEmas
         b.mime == "application/vnd.google-apps.document" -> "DOC" to cAksen
@@ -527,6 +846,8 @@ class DriveJelajahActivity : DasarActivity() {
             label to (if (label == "PDF") cMerah else cAksen)
         }
     }
+
+    // ---------- Adaptor daftar dan grid ----------
 
     private inner class Daftar : BaseAdapter() {
         override fun getCount(): Int = isi.size
@@ -568,16 +889,12 @@ class DriveJelajahActivity : DasarActivity() {
                 marginStart = dp(10)
             })
 
-            if (b.isFolder) {
-                baris.addView(Ui.teks(this@DriveJelajahActivity, "›", 18f, cTeks3))
-            } else {
-                baris.addView(
-                    Ui.teks(this@DriveJelajahActivity, "⋮", 18f, cTeks2).apply {
-                        setPadding(dp(10), 0, dp(2), 0)
-                        setOnClickListener { tampilMenu(b) }
-                    },
-                )
-            }
+            baris.addView(
+                Ui.teks(this@DriveJelajahActivity, "⋮", 18f, cTeks2).apply {
+                    setPadding(dp(10), 0, dp(2), 0)
+                    setOnClickListener { tampilMenu(b) }
+                },
+            )
             return baris
         }
 
@@ -588,6 +905,70 @@ class DriveJelajahActivity : DasarActivity() {
                 val ukuran = b.ukuran?.let { formatUkuran(it) }
                 val tanggal = DriveApi.formatTanggal(b.diubah)
                 listOfNotNull(ukuran, tanggal).joinToString(" · ").ifEmpty { "Berkas" }
+            }
+        }
+    }
+
+    /** Kartu grid seperti Drive resmi: nama dan tombol ⋮ di atas, ikon di tengah. */
+    private inner class Kisi : BaseAdapter() {
+        override fun getCount(): Int = isi.size
+
+        override fun getItem(position: Int): Any = isi[position]
+
+        override fun getItemId(position: Int): Long = position.toLong()
+
+        override fun getView(position: Int, convert: View?, parent: ViewGroup?): View {
+            val b = isi[position]
+            val (label, warna) = jenisTampil(b)
+            val ctx = this@DriveJelajahActivity
+
+            val atas = LinearLayout(ctx).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                addView(
+                    Ui.teks(ctx, b.nama, 12.5f, ctx.cTeks, tebal = true, satuBaris = true),
+                    LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f),
+                )
+                addView(
+                    Ui.teks(ctx, "⋮", 18f, ctx.cTeks2).apply {
+                        setPadding(dp(6), 0, dp(6), 0)
+                        setOnClickListener { tampilMenu(b) }
+                    },
+                )
+            }
+
+            val ikonBesar: View = if (b.isFolder) {
+                Ui.ikon(ctx, Ik.folder, 60, ctx.cEmas)
+            } else {
+                TextView(ctx).apply {
+                    text = label
+                    textSize = 13f
+                    setTypeface(null, Typeface.BOLD)
+                    setTextColor(warna)
+                    gravity = Gravity.CENTER
+                    background = ColorDrawable(redupkan(warna))
+                    layoutParams = LinearLayout.LayoutParams(ctx.dp(56), ctx.dp(56))
+                }
+            }
+            val area = LinearLayout(ctx).apply {
+                gravity = Gravity.CENTER
+                setPadding(0, dp(16), 0, dp(12))
+                addView(ikonBesar)
+            }
+
+            return LinearLayout(ctx).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(10), dp(6), dp(4), dp(8))
+                background = Ui.panelTekan(ctx, ctx.cPanel, 10)
+                isClickable = true
+                isFocusable = true
+                addView(atas, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+                addView(area, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+                setOnClickListener { bukaBaris(b) }
+                setOnLongClickListener {
+                    tampilMenu(b)
+                    true
+                }
             }
         }
     }

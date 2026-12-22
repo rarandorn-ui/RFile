@@ -6,6 +6,7 @@ object Ik {
     val archive: Int = R.drawable.ik_archive
     val back: Int = R.drawable.ik_back
     val bksp: Int = R.drawable.ik_bksp
+    val camera: Int = R.drawable.ik_camera
     val chart: Int = R.drawable.ik_chart
     val check: Int = R.drawable.ik_check
     val chev: Int = R.drawable.ik_chev
@@ -21,6 +22,7 @@ object Ik {
     val folder: Int = R.drawable.ik_folder
     val folderplus: Int = R.drawable.ik_folderplus
     val full: Int = R.drawable.ik_full
+    val grid: Int = R.drawable.ik_grid
     val hdd: Int = R.drawable.ik_hdd
     val heart: Int = R.drawable.ik_heart
     val home: Int = R.drawable.ik_home
@@ -28,6 +30,7 @@ object Ik {
     val info: Int = R.drawable.ik_info
     val list: Int = R.drawable.ik_list
     val lock: Int = R.drawable.ik_lock
+    val menu: Int = R.drawable.ik_menu
     val moon: Int = R.drawable.ik_moon
     val more: Int = R.drawable.ik_more
     val music: Int = R.drawable.ik_music
@@ -53,6 +56,7 @@ object Ik {
     val sliders: Int = R.drawable.ik_sliders
     val sort: Int = R.drawable.ik_sort
     val spark: Int = R.drawable.ik_spark
+    val star: Int = R.drawable.ik_star
     val tel: Int = R.drawable.ik_tel
     val trash: Int = R.drawable.ik_trash
     val unlock: Int = R.drawable.ik_unlock
