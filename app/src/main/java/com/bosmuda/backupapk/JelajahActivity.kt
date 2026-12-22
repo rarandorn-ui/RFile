@@ -1,12 +1,18 @@
 package com.bosmuda.backupapk
 
 import android.app.AlertDialog
+import android.app.WallpaperManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ShortcutInfo
+import android.content.pm.ShortcutManager
+import android.graphics.Typeface
+import android.graphics.drawable.Icon
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.text.Editable
+import android.text.TextUtils
 import android.text.TextWatcher
 import android.view.Gravity
 import android.view.View
@@ -15,12 +21,15 @@ import android.view.inputmethod.InputMethodManager
 import android.widget.BaseAdapter
 import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.GridView
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.ListView
 import android.widget.TextView
 import androidx.activity.OnBackPressedCallback
 import java.io.File
+import java.io.FileInputStream
+import java.util.Calendar
 import java.util.concurrent.Executors
 
 /**
@@ -38,9 +47,15 @@ class JelajahActivity : DasarActivity(), IndeksPenyimpanan.Pantau {
         const val EXTRA_CARI = "cari"
         const val EXTRA_PILIH_FOLDER = "pilihFolder"
         const val EXTRA_AKAR_LEPAS = "akarLepas"
+        const val EXTRA_TERBARU = "terbaru"
         private const val PREF = "pengaturan"
         private const val KUNCI_TERSEMBUNYI = "jelajah_tersembunyi"
         private const val KUNCI_FAVORIT = "jelajah_favorit"
+        /** Awalan kunci pilihan Daftar atau Grid per folder: grid:<jalur folder>. */
+        private const val KUNCI_GRID = "grid:"
+
+        fun terbaru(ctx: Context): Intent =
+            Intent(ctx, JelajahActivity::class.java).putExtra(EXTRA_TERBARU, true)
 
         fun folder(ctx: Context, jalur: String?): Intent =
             Intent(ctx, JelajahActivity::class.java).apply { if (jalur != null) putExtra(EXTRA_JALUR, jalur) }
@@ -69,7 +84,7 @@ class JelajahActivity : DasarActivity(), IndeksPenyimpanan.Pantau {
                 .putExtra(EXTRA_PILIH_SEMUA, pilihSemua)
     }
 
-    private enum class Mode { FOLDER, KATEGORI, DAFTAR }
+    private enum class Mode { FOLDER, KATEGORI, DAFTAR, TERBARU }
 
     private val utama = Handler(Looper.getMainLooper())
     private val pemuat = Executors.newSingleThreadExecutor()
@@ -106,6 +121,10 @@ class JelajahActivity : DasarActivity(), IndeksPenyimpanan.Pantau {
     private lateinit var gulungJalur: HorizontalScrollView
     private lateinit var panelIzin: LinearLayout
     private lateinit var daftarView: ListView
+    private lateinit var kisi: GridView
+    private lateinit var kisiAdapter: DaftarKisi
+    private lateinit var barisTampilan: LinearLayout
+    private var tampilGrid = false
     private lateinit var teksKosong: TextView
     private lateinit var tombolFab: FrameLayout
     private lateinit var bawah: FrameLayout
@@ -138,6 +157,11 @@ class JelajahActivity : DasarActivity(), IndeksPenyimpanan.Pantau {
                 urut = 2
                 naik = false
             }
+            intent.getBooleanExtra(EXTRA_TERBARU, false) -> {
+                mode = Mode.TERBARU
+                urut = 1
+                naik = false
+            }
             else -> {
                 mode = Mode.FOLDER
                 val awal = intent.getStringExtra(EXTRA_JALUR)?.let { File(it) }
@@ -152,6 +176,7 @@ class JelajahActivity : DasarActivity(), IndeksPenyimpanan.Pantau {
             }
         }
 
+        bacaGrid()
         buatTampilan()
 
         onBackPressedDispatcher.addCallback(
@@ -176,7 +201,7 @@ class JelajahActivity : DasarActivity(), IndeksPenyimpanan.Pantau {
             return
         }
         panelIzin.visibility = if (ada) View.GONE else View.VISIBLE
-        daftarView.visibility = if (ada) View.VISIBLE else View.GONE
+        perbaruiTampilan()
         if (ada) {
             IndeksPenyimpanan.mulai(this)
             volume = Penyimpanan.daftar(this)
@@ -267,6 +292,14 @@ class JelajahActivity : DasarActivity(), IndeksPenyimpanan.Pantau {
         }
         akar.addView(gulungJalur, LinearLayout.LayoutParams(Ui.ISI, Ui.BUNGKUS))
 
+        // Pilihan tampilan Daftar atau Grid (hanya di folder)
+        barisTampilan = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(16), dp(2), dp(16), dp(6))
+        }
+        akar.addView(barisTampilan, LinearLayout.LayoutParams(Ui.ISI, Ui.BUNGKUS))
+
         // Isi: daftar, teks kosong, panel izin, dan tombol tambah
         val area = FrameLayout(this)
         adapter = Daftar()
@@ -284,6 +317,24 @@ class JelajahActivity : DasarActivity(), IndeksPenyimpanan.Pantau {
             setPadding(0, 0, 0, dp(84))
         }
         area.addView(daftarView, FrameLayout.LayoutParams(Ui.ISI, Ui.ISI))
+        kisiAdapter = DaftarKisi()
+        kisi = GridView(this).apply {
+            numColumns = 3
+            verticalSpacing = dp(8)
+            horizontalSpacing = dp(8)
+            stretchMode = GridView.STRETCH_COLUMN_WIDTH
+            setPadding(dp(12), dp(4), dp(12), dp(84))
+            clipToPadding = false
+            selector = android.graphics.drawable.ColorDrawable(0)
+            adapter = kisiAdapter
+            setOnItemClickListener { _, _, pos, _ -> tampil.getOrNull(pos)?.let { ketuk(it) } }
+            setOnItemLongClickListener { _, _, pos, _ ->
+                tampil.getOrNull(pos)?.let { tekanLama(it) }
+                true
+            }
+            visibility = View.GONE
+        }
+        area.addView(kisi, FrameLayout.LayoutParams(Ui.ISI, Ui.ISI))
         teksKosong = Ui.teks(this, "", 14f, cTeks2).apply {
             gravity = Gravity.CENTER
             visibility = View.GONE
@@ -302,6 +353,7 @@ class JelajahActivity : DasarActivity(), IndeksPenyimpanan.Pantau {
 
         pasangTampilan(akar)
         perbaruiChip()
+        perbaruiTampilan()
         perbaruiKepala()
     }
 
@@ -393,8 +445,9 @@ class JelajahActivity : DasarActivity(), IndeksPenyimpanan.Pantau {
                 Mode.FOLDER -> if (pilihFolder && judulDaftar.isNotEmpty()) judulDaftar else folder?.let { f -> volume.firstOrNull { it.akar.path == f.path }?.label ?: f.name } ?: "Penyimpanan"
                 Mode.KATEGORI -> kategoriTetap?.label.orEmpty()
                 Mode.DAFTAR -> judulDaftar
+                Mode.TERBARU -> "Berkas terbaru"
             }
-            val jumlah = tampil.size
+            val jumlah = tampil.count { it.penanda == null }
             kepala.sub.text = when {
                 memuat -> "Memuat…"
                 cariTeks.isNotEmpty() -> "${formatAngka(jumlah)} hasil"
@@ -405,7 +458,7 @@ class JelajahActivity : DasarActivity(), IndeksPenyimpanan.Pantau {
             kepala.aksi(Ui.tombolIkon(this, Ik.more) { menuUmum() })
         }
         perbaruiBawah()
-        tombolFab.visibility = if (mode == Mode.FOLDER && folder != null && !modePilih && cariTeks.isEmpty()) View.VISIBLE else View.GONE
+        tombolFab.visibility = if (mode == Mode.FOLDER && folder != null && !modePilih && cariTeks.isEmpty() && pengaturan("aksi_cepat", true)) View.VISIBLE else View.GONE
         if (pilihFolder) tombolFab.visibility = if (folder != null) View.VISIBLE else View.GONE
     }
 
@@ -413,6 +466,7 @@ class JelajahActivity : DasarActivity(), IndeksPenyimpanan.Pantau {
         Mode.FOLDER -> folder?.name ?: "penyimpanan"
         Mode.KATEGORI -> kategoriTetap?.label.orEmpty()
         Mode.DAFTAR -> judulDaftar
+        Mode.TERBARU -> "berkas terbaru"
     }
 
     private fun perbaruiBawah() {
@@ -488,6 +542,8 @@ class JelajahActivity : DasarActivity(), IndeksPenyimpanan.Pantau {
 
     private fun bukaFolder(f: File) {
         folder = f
+        bacaGrid()
+        perbaruiTampilan()
         dipilih.clear()
         if (cariTeks.isNotEmpty()) isianCari.setText("") else muat()
         perbaruiJalur()
@@ -514,7 +570,7 @@ class JelajahActivity : DasarActivity(), IndeksPenyimpanan.Pantau {
         pemuat.execute {
             var perluIndeks = false
             val hasil: List<ItemBerkas> = try {
-                if (cari.isNotEmpty() || m == Mode.KATEGORI || jenisFolder != null) {
+                if (cari.isNotEmpty() || m == Mode.KATEGORI || m == Mode.TERBARU || jenisFolder != null) {
                     val idx = IndeksPenyimpanan.hasil
                     if (idx == null) {
                         perluIndeks = true
@@ -570,7 +626,7 @@ class JelajahActivity : DasarActivity(), IndeksPenyimpanan.Pantau {
                 if (versi != versiMuat) return@execute
                 it.jumlahIsi = it.file.list()?.size ?: 0
             }
-            utama.post { if (versi == versiMuat) adapter.notifyDataSetChanged() }
+            utama.post { if (versi == versiMuat) segarDaftar() }
         }
     }
 
@@ -591,6 +647,8 @@ class JelajahActivity : DasarActivity(), IndeksPenyimpanan.Pantau {
         val kata = istilah.filter { t -> !t.contains('*') && !t.contains('?') && !(t.length > 1 && t.startsWith(".")) && Kategori.values().none { it != Kategori.LAIN && (it.label.lowercase() == t || it.name.lowercase() == t) } }
         // Pola wildcard: * berarti sembarang teks, ? berarti satu karakter. Contoh: *.zip, foto_*
         val pola = istilah.filter { it.contains('*') || it.contains('?') }
+        // Berkas terbaru: diubah dalam 7 hari terakhir
+        val batasTerbaru = System.currentTimeMillis() - 7L * Sampah.MS_SEHARI
         val awalan = if (m == Mode.FOLDER && f != null) f.path + "/" else null
         val batasDaftar = if (m == Mode.DAFTAR) daftarSumber.toHashSet() else null
         val hasil = ArrayList<ItemBerkas>()
@@ -604,6 +662,7 @@ class JelajahActivity : DasarActivity(), IndeksPenyimpanan.Pantau {
         for (e in idx.entri) {
             if (hasil.size >= 3000) break
             if (m == Mode.KATEGORI && e.jenis != kat) continue
+            if (m == Mode.TERBARU && e.ubah < batasTerbaru) continue
             if (jenisPaksa != null && e.jenis != jenisPaksa) continue
             if (awalan != null && !e.jalur.startsWith(awalan)) continue
             if (batasDaftar != null && e.jalur !in batasDaftar) continue
@@ -649,8 +708,9 @@ class JelajahActivity : DasarActivity(), IndeksPenyimpanan.Pantau {
             else -> Comparator { a, b -> bandingAlami(a.nama, b.nama) }
         }
         val arah = if (naik) pembanding else pembanding.reversed()
-        tampil = daftar.sortedWith(compareBy<ItemBerkas> { !it.folder }.then(arah))
-        adapter.notifyDataSetChanged()
+        val urutan = daftar.sortedWith(compareBy<ItemBerkas> { !it.folder }.then(arah))
+        tampil = if (mode == Mode.TERBARU) beriPenanda(urutan) else urutan
+        segarDaftar()
         val kosong = tampil.isEmpty() && !memuat && !menungguIndeks
         teksKosong.visibility = if (kosong || (menungguIndeks && tampil.isEmpty())) View.VISIBLE else View.GONE
         if (kosong) {
@@ -659,6 +719,7 @@ class JelajahActivity : DasarActivity(), IndeksPenyimpanan.Pantau {
                 jenis != null && mode == Mode.FOLDER -> "Tidak ada ${jenis.label.lowercase()} di folder ini.\nKetuk Semua untuk melihat folder dan berkas lain."
                 mode == Mode.FOLDER && folder?.listFiles() == null && folder != null -> "Folder ini tidak bisa dibuka"
                 mode == Mode.FOLDER -> "Folder ini kosong"
+                mode == Mode.TERBARU -> "Tidak ada berkas baru dalam 7 hari terakhir"
                 else -> "Tidak ada berkas"
             }
         }
@@ -703,6 +764,15 @@ class JelajahActivity : DasarActivity(), IndeksPenyimpanan.Pantau {
         override fun getView(posisi: Int, convert: View?, parent: ViewGroup?): View {
             val baris = (convert as? BarisBerkas) ?: BarisBerkas(this@JelajahActivity)
             val item = tampil[posisi]
+            // Judul grup di Berkas terbaru
+            item.penanda?.let { judulGrup ->
+                return TextView(this@JelajahActivity).apply {
+                    text = judulGrup
+                    textSize = 11f
+                    setTextColor(cTeks3)
+                    setPadding(dp(4), dp(14), dp(4), dp(6))
+                }
+            }
             val ket = when {
                 item.lokasi != null && item.folder -> item.lokasi
                 item.lokasi != null -> "${item.lokasi}  •  ${formatTanggal(item.ubah)}"
@@ -715,7 +785,21 @@ class JelajahActivity : DasarActivity(), IndeksPenyimpanan.Pantau {
         }
     }
 
+    /** Grid untuk satu folder: berkas tampil sebagai ubin tiga kolom. */
+    private inner class DaftarKisi : BaseAdapter() {
+        override fun getCount(): Int = tampil.size
+        override fun getItem(posisi: Int): Any = tampil[posisi]
+        override fun getItemId(posisi: Int): Long = posisi.toLong()
+        override fun getView(posisi: Int, convert: View?, parent: ViewGroup?): View {
+            val kubus = (convert as? KubusBerkas) ?: KubusBerkas(this@JelajahActivity)
+            val item = tampil[posisi]
+            kubus.atur(item, item.jalur in dipilih)
+            return kubus
+        }
+    }
+
     private fun ketuk(item: ItemBerkas) {
+        if (item.penanda != null) return
         if (modePilih) {
             gantiPilihan(item)
             return
@@ -739,7 +823,7 @@ class JelajahActivity : DasarActivity(), IndeksPenyimpanan.Pantau {
     private var jangkarPilih = -1
 
     private fun tekanLama(item: ItemBerkas) {
-        if (pilihFolder) return
+        if (pilihFolder || item.penanda != null) return
         if (item.lokasi != null && item.folder && mode == Mode.FOLDER && folder == null) return
         val pos = tampil.indexOfFirst { it.jalur == item.jalur }
         val jangkar = jangkarPilih
@@ -747,7 +831,7 @@ class JelajahActivity : DasarActivity(), IndeksPenyimpanan.Pantau {
         if (pos >= 0 && jangkar in tampil.indices && jangkar != pos && tampil[jangkar].jalur in dipilih) {
             for (i in minOf(jangkar, pos)..maxOf(jangkar, pos)) dipilih.add(tampil[i].jalur)
             jangkarPilih = pos
-            adapter.notifyDataSetChanged()
+            segarDaftar()
             perbaruiKepala()
             return
         }
@@ -757,7 +841,7 @@ class JelajahActivity : DasarActivity(), IndeksPenyimpanan.Pantau {
     private fun gantiPilihan(item: ItemBerkas) {
         if (!dipilih.add(item.jalur)) dipilih.remove(item.jalur)
         jangkarPilih = if (item.jalur in dipilih) tampil.indexOfFirst { it.jalur == item.jalur } else -1
-        adapter.notifyDataSetChanged()
+        segarDaftar()
         perbaruiKepala()
     }
 
@@ -767,11 +851,17 @@ class JelajahActivity : DasarActivity(), IndeksPenyimpanan.Pantau {
      */
     override fun onKeyDown(keyCode: Int, event: android.view.KeyEvent?): Boolean {
         if (currentFocus is android.widget.EditText || pilihFolder) return super.onKeyDown(keyCode, event)
+        // Tombol bookmark di remote TV atau box: buka daftar favorit
+        if (keyCode == android.view.KeyEvent.KEYCODE_BOOKMARK && pengaturan("remote_bookmark", true)) {
+            menuFavorit()
+            return true
+        }
+        if (!pengaturan("kb_pintas", true)) return super.onKeyDown(keyCode, event)
         val ctrl = event?.isCtrlPressed == true
         when {
             ctrl && keyCode == android.view.KeyEvent.KEYCODE_A -> {
-                tampil.forEach { dipilih.add(it.jalur) }
-                adapter.notifyDataSetChanged()
+                pilihSemuaTampil()
+                segarDaftar()
                 perbaruiKepala()
                 return true
             }
@@ -796,8 +886,8 @@ class JelajahActivity : DasarActivity(), IndeksPenyimpanan.Pantau {
     }
 
     private fun pilihSemuaToggle() {
-        if (dipilih.size == tampil.size) dipilih.clear() else tampil.forEach { dipilih.add(it.jalur) }
-        adapter.notifyDataSetChanged()
+        if (dipilih.size == tampil.count { it.penanda == null }) dipilih.clear() else pilihSemuaTampil()
+        segarDaftar()
         perbaruiKepala()
     }
 
@@ -805,7 +895,7 @@ class JelajahActivity : DasarActivity(), IndeksPenyimpanan.Pantau {
         when {
             modePilih -> {
                 dipilih.clear()
-                adapter.notifyDataSetChanged()
+                segarDaftar()
                 perbaruiKepala()
             }
             kolomCari.visibility == View.VISIBLE -> tampilkanCari(false)
@@ -842,7 +932,9 @@ class JelajahActivity : DasarActivity(), IndeksPenyimpanan.Pantau {
             }
         }
         pilihan.add(Lembar.Pilihan(Ik.heart, "Favorit") { menuFavorit() })
-        pilihan.add(Lembar.Pilihan(Ik.sel, "Pilih semua") { tampil.forEach { dipilih.add(it.jalur) }; adapter.notifyDataSetChanged(); perbaruiKepala() })
+        if (mode != Mode.TERBARU) pilihan.add(Lembar.Pilihan(Ik.spark, "Berkas terbaru") { startActivity(terbaru(this)) })
+        pilihan.add(Lembar.Pilihan(Ik.trash, "Sampah") { startActivity(Intent(this, SampahActivity::class.java)) })
+        pilihan.add(Lembar.Pilihan(Ik.sel, "Pilih semua") { pilihSemuaTampil(); segarDaftar(); perbaruiKepala() })
         pilihan.add(Lembar.Pilihan(Ik.refresh, "Muat ulang") { IndeksPenyimpanan.segarkan(this); muat() })
         Lembar.menu(this, null, pilihan)
     }
@@ -900,25 +992,12 @@ class JelajahActivity : DasarActivity(), IndeksPenyimpanan.Pantau {
     }
 
     private fun menuTambah() {
-        val f = folder ?: return
+        if (folder == null) return
         Lembar.menu(
             this, "Buat di sini",
             listOf(
                 Lembar.Pilihan(Ik.folderplus, "Folder baru") { folderBaru() },
-                Lembar.Pilihan(Ik.doc, "Berkas teks kosong") {
-                    Ui.tanyaTeks(this, "Berkas teks baru", "catatan.txt", "Nama berkas", "Buat") { nama ->
-                        try {
-                            OperasiBerkas.periksaNama(nama.trim())?.let { throw GagalOperasi(it) }
-                            val baru = File(f, nama.trim())
-                            if (baru.exists()) throw GagalOperasi("Sudah ada \"${baru.name}\"")
-                            if (!baru.createNewFile()) throw GagalOperasi("Berkas tidak bisa dibuat")
-                            IndeksPenyimpanan.segarkan(this)
-                            muat()
-                        } catch (e: Exception) {
-                            Ui.toastPanjang(this, e.message ?: "Gagal")
-                        }
-                    }
-                },
+                Lembar.Pilihan(Ik.doc, "Berkas kosong") { berkasKosong() },
             ),
         )
     }
@@ -928,6 +1007,19 @@ class JelajahActivity : DasarActivity(), IndeksPenyimpanan.Pantau {
         val pilihan = ArrayList<Lembar.Pilihan>()
         pilihan.add(Lembar.Pilihan(Ik.share, "Bagikan") { PembukaBerkas.bagikan(this, terpilih) })
         pilihan.add(Lembar.Pilihan(Ik.info, "Detail") { detail(terpilih) })
+        val satu = terpilih.singleOrNull()
+        if (satu != null && !satu.isDirectory && Kategori.dari(satu.name) == Kategori.GAMBAR) {
+            pilihan.add(Lembar.Pilihan(Ik.image, "Set sebagai wallpaper") { setWallpaper(satu) })
+        }
+        if (satu != null) {
+            pilihan.add(Lembar.Pilihan(Ik.home, "Pintasan ke layar utama") { pintasan(satu) })
+        }
+        if (satu != null && !satu.isDirectory) {
+            pilihan.add(Lembar.Pilihan(Ik.shield, "Cek checksum") { startActivity(ChecksumActivity.buat(this, satu.path)) })
+        }
+        if (satu != null && !satu.isDirectory && satu.extension.equals("apk", ignoreCase = true)) {
+            pilihan.add(Lembar.Pilihan(Ik.trash, "Uninstall aplikasi", cMerah) { uninstall(satu) })
+        }
         if (terpilih.size == 1 && mode != Mode.FOLDER) {
             pilihan.add(Lembar.Pilihan(Ik.folder, "Buka folder induk") { terpilih[0].parentFile?.let { startActivity(folder(this, it.path)) } })
         }
@@ -946,7 +1038,7 @@ class JelajahActivity : DasarActivity(), IndeksPenyimpanan.Pantau {
         if (f.isEmpty()) return
         Papan.isi(f, potong)
         dipilih.clear()
-        adapter.notifyDataSetChanged()
+        segarDaftar()
         perbaruiKepala()
         val kata = if (potong) "siap dipindah" else "disalin"
         val tambahan = if (mode == Mode.FOLDER) "Buka folder tujuan, lalu tekan tombol di bawah." else "Buka layar Jelajah folder, lalu tempel di sana."
@@ -983,34 +1075,213 @@ class JelajahActivity : DasarActivity(), IndeksPenyimpanan.Pantau {
         }
     }
 
+    /** Hapus memindahkan berkas ke Sampah, jadi masih bisa dipulihkan selama beberapa hari. */
     private fun hapus() {
         val f = pilihanFile()
         if (f.isEmpty()) return
-        val adaFolder = f.any { it.isDirectory }
-        val pesan = if (f.size == 1) "\"${f[0].name}\" akan dihapus selamanya." else "${f.size} item akan dihapus selamanya."
+        val pesan = if (f.size == 1) "\"${f[0].name}\" akan dipindah ke Sampah." else "${f.size} item akan dipindah ke Sampah."
         Ui.tanyaYa(
             this, "Hapus?",
-            pesan + (if (adaFolder) " Semua isi folder ikut terhapus." else "") + " RFile tidak punya tempat sampah, jadi tidak bisa dikembalikan.",
-            "Hapus",
+            pesan + " Bisa dipulihkan selama ${Sampah.HARI_SIMPAN} hari dari Sampah. Berkas di Sampah tetap memakai ruang sampai dikosongkan.",
+            "Pindahkan",
         ) {
-            val k = Kemajuan()
-            val dialog = DialogKerja(this, "Menghapus ${f.size} item", k)
-            dialog.tampil()
             pekerja.execute {
                 var galat: String? = null
                 var hasil: HasilOperasi? = null
                 try {
-                    hasil = OperasiBerkas.hapus(f, k)
+                    hasil = Sampah.pindahkan(this, f)
                 } catch (e: Exception) {
                     galat = e.message ?: "Gagal"
                 }
                 utama.post {
-                    dialog.tutup()
                     dipilih.clear()
-                    selesai("dihapus", hasil, galat)
+                    selesai("dipindah ke Sampah", hasil, galat)
                 }
             }
         }
+    }
+
+    // ---------- Grid, terbaru, dan aksi berkas ----------
+
+    /** Memperbarui daftar dan grid sekaligus, karena keduanya menampilkan daftar yang sama. */
+    private fun segarDaftar() {
+        adapter.notifyDataSetChanged()
+        if (::kisiAdapter.isInitialized) kisiAdapter.notifyDataSetChanged()
+    }
+
+    private fun pengaturan(kunci: String, awal: Boolean): Boolean =
+        getSharedPreferences(PREF, MODE_PRIVATE).getBoolean(kunci, awal)
+
+    /** Membaca pilihan Daftar atau Grid untuk folder yang sedang dibuka. */
+    private fun bacaGrid() {
+        val f = folder
+        tampilGrid = f != null && getSharedPreferences(PREF, MODE_PRIVATE).getBoolean(KUNCI_GRID + f.path, false)
+    }
+
+    private fun simpanGrid(aktif: Boolean) {
+        val f = folder ?: return
+        tampilGrid = aktif
+        getSharedPreferences(PREF, MODE_PRIVATE).edit().putBoolean(KUNCI_GRID + f.path, aktif).apply()
+        perbaruiTampilan()
+    }
+
+    /** Daftar atau Grid. Grid hanya untuk folder biasa, dan pilihannya diingat per folder. */
+    private fun perbaruiTampilan() {
+        if (!::daftarView.isInitialized || !::kisi.isInitialized || !::barisTampilan.isInitialized) return
+        val bisaGrid = mode == Mode.FOLDER && !pilihFolder && folder != null
+        val pakaiGrid = bisaGrid && tampilGrid
+        val akses = Penyimpanan.punyaAkses(this)
+        daftarView.visibility = if (akses && !pakaiGrid) View.VISIBLE else View.GONE
+        kisi.visibility = if (akses && pakaiGrid) View.VISIBLE else View.GONE
+        barisTampilan.visibility = if (bisaGrid) View.VISIBLE else View.GONE
+        barisTampilan.removeAllViews()
+        if (!bisaGrid) return
+        barisTampilan.addView(
+            Ui.chip(this, "Daftar", !pakaiGrid) { simpanGrid(false) },
+            LinearLayout.LayoutParams(Ui.BUNGKUS, dp(32)).apply { marginEnd = dp(8) },
+        )
+        barisTampilan.addView(
+            Ui.chip(this, "Grid", pakaiGrid) { simpanGrid(true) },
+            LinearLayout.LayoutParams(Ui.BUNGKUS, dp(32)),
+        )
+    }
+
+    private fun pilihSemuaTampil() {
+        tampil.filter { it.penanda == null }.forEach { dipilih.add(it.jalur) }
+    }
+
+    /** Berkas terbaru dikelompokkan: HARI INI, KEMARIN, lalu LEBIH LAMA. Judulnya tidak bisa dipilih. */
+    private fun beriPenanda(daftar: List<ItemBerkas>): List<ItemBerkas> {
+        val kalender = Calendar.getInstance()
+        kalender.set(Calendar.HOUR_OF_DAY, 0)
+        kalender.set(Calendar.MINUTE, 0)
+        kalender.set(Calendar.SECOND, 0)
+        kalender.set(Calendar.MILLISECOND, 0)
+        val awalHariIni = kalender.timeInMillis
+        val awalKemarin = awalHariIni - Sampah.MS_SEHARI
+        val hasil = ArrayList<ItemBerkas>()
+        var grupSebelumnya: String? = null
+        for (item in daftar) {
+            val grup = when {
+                item.ubah >= awalHariIni -> "HARI INI"
+                item.ubah >= awalKemarin -> "KEMARIN"
+                else -> "LEBIH LAMA"
+            }
+            if (grup != grupSebelumnya) {
+                hasil.add(ItemBerkas(file = File("/penanda/$grup"), folder = false, ukuran = 0L, ubah = 0L, jenis = Kategori.LAIN, penanda = grup))
+                grupSebelumnya = grup
+            }
+            hasil.add(item)
+        }
+        return hasil
+    }
+
+    /** Buat berkas kosong: nama ditulis lengkap dengan ekstensinya, dan chip ekstensi menggantinya. Berkas lama tidak ditimpa. */
+    private fun berkasKosong() {
+        val f = folder ?: return
+        val kolom = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(8), dp(20), 0)
+        }
+        val isian = Ui.isian(this, "Nama berkas", "catatan.txt")
+        kolom.addView(isian, LinearLayout.LayoutParams(Ui.ISI, Ui.BUNGKUS))
+        val baris = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, dp(10), 0, dp(6))
+        }
+        kolom.addView(baris, LinearLayout.LayoutParams(Ui.ISI, Ui.BUNGKUS))
+
+        val ekstensi = listOf("txt", "md", "json", "csv")
+        fun segarChip(aktif: String) {
+            baris.removeAllViews()
+            for (e in ekstensi) {
+                baris.addView(
+                    Ui.chip(this, ".$e", e == aktif) {
+                        val nama = isian.text.toString().trim()
+                        val dasar = if (nama.contains('.')) nama.substringBeforeLast('.') else nama
+                        isian.setText("$dasar.$e")
+                        isian.setSelection(isian.text.length)
+                        segarChip(e)
+                    },
+                    LinearLayout.LayoutParams(Ui.BUNGKUS, dp(32)).apply { marginEnd = dp(6) },
+                )
+            }
+        }
+        segarChip("txt")
+
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("Buat berkas kosong")
+            .setView(kolom)
+            .setPositiveButton("Buat", null)
+            .setNegativeButton("Batal", null)
+            .create()
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val nama = isian.text.toString().trim()
+                try {
+                    OperasiBerkas.periksaNama(nama)?.let { throw GagalOperasi(it) }
+                    val baru = File(f, nama)
+                    if (baru.exists()) throw GagalOperasi("Sudah ada \"${baru.name}\". Berkas lama tidak ditimpa.")
+                    if (!baru.createNewFile()) throw GagalOperasi("Berkas tidak bisa dibuat")
+                    dialog.dismiss()
+                    IndeksPenyimpanan.segarkan(this)
+                    muat()
+                } catch (e: Exception) {
+                    Ui.toastPanjang(this, e.message ?: "Gagal")
+                }
+            }
+        }
+        dialog.show()
+    }
+
+    /** Set wallpaper dari gambar. Dikerjakan di thread latar belakang karena gambar bisa besar. */
+    private fun setWallpaper(f: File) {
+        pekerja.execute {
+            try {
+                FileInputStream(f).use { WallpaperManager.getInstance(this).setStream(it) }
+                utama.post { Ui.toast(this, "Wallpaper diganti") }
+            } catch (e: Exception) {
+                utama.post { Ui.toastPanjang(this, "Wallpaper gagal diganti: ${e.message ?: "berkas tidak bisa dibaca"}") }
+            }
+        }
+    }
+
+    /** Pintasan ke layar utama. Tergantung launcher: ada launcher yang tidak mendukungnya. */
+    private fun pintasan(f: File) {
+        val sm = getSystemService(ShortcutManager::class.java)
+        if (sm == null || !sm.isRequestPinShortcutSupported) {
+            Ui.toastPanjang(this, "Launcher di perangkat ini tidak mendukung pintasan ke layar utama")
+            return
+        }
+        val info = ShortcutInfo.Builder(this, "rfile_" + f.path.hashCode())
+            .setShortLabel(f.name.take(40))
+            .setLongLabel(f.name)
+            .setIcon(Icon.createWithResource(this, if (f.isDirectory) Ik.folder else Ik.file))
+            .setIntent(
+                Intent(this, PintasanActivity::class.java)
+                    .setAction(Intent.ACTION_VIEW)
+                    .putExtra(PintasanActivity.EXTRA_JALUR, f.path),
+            )
+            .build()
+        sm.requestPinShortcut(info, null)
+        Ui.toast(this, "Pintasan diminta. Konfirmasi di layar utama bila diminta.")
+    }
+
+    /** Uninstall lewat konfirmasi sistem Android. Data aplikasinya ikut terhapus. */
+    private fun uninstall(f: File) {
+        val pkg = packageManager.getPackageArchiveInfo(f.path, 0)?.packageName
+        if (pkg == null || !sudahTerpasang(pkg)) {
+            Ui.toastPanjang(this, "Aplikasi dari berkas ini belum terpasang")
+            return
+        }
+        startActivity(Intent(Intent.ACTION_DELETE, android.net.Uri.parse("package:$pkg")))
+    }
+
+    private fun sudahTerpasang(pkg: String): Boolean = try {
+        packageManager.getPackageInfo(pkg, 0)
+        true
+    } catch (e: android.content.pm.PackageManager.NameNotFoundException) {
+        false
     }
 
     private fun gantiNama() {
@@ -1110,4 +1381,46 @@ private fun cocokPola(nama: String, pola: String): Boolean {
         )
     }
     return Regex(regex).matches(nama)
+}
+
+/** Satu berkas di mode grid: kotak ikon di atas, nama dan keterangan di bawah. */
+private class KubusBerkas(private val ctx: Context) : LinearLayout(ctx) {
+    private val kotak = TextView(ctx).apply {
+        gravity = Gravity.CENTER
+        textSize = 10f
+        typeface = Typeface.DEFAULT_BOLD
+    }
+    private val nama = TextView(ctx).apply {
+        textSize = 12f
+        setSingleLine(true)
+        ellipsize = TextUtils.TruncateAt.END
+    }
+    private val keterangan = TextView(ctx).apply {
+        textSize = 10f
+        setSingleLine(true)
+        ellipsize = TextUtils.TruncateAt.END
+    }
+
+    init {
+        orientation = LinearLayout.VERTICAL
+        setPadding(ctx.dp(6), ctx.dp(6), ctx.dp(6), ctx.dp(6))
+        addView(kotak, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ctx.dp(52)))
+        addView(
+            nama,
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = ctx.dp(6) },
+        )
+        addView(keterangan, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+    }
+
+    fun atur(item: ItemBerkas, dipilih: Boolean) {
+        val gambar = !item.folder && item.jenis == Kategori.GAMBAR
+        kotak.text = if (item.folder) "DIR" else item.file.extension.uppercase().take(4).ifEmpty { "FILE" }
+        kotak.setTextColor(if (gambar) ctx.cAksen else ctx.cTeks3)
+        kotak.setBackgroundColor(if (gambar) redupkan(ctx.cAksen) else ctx.cPanel2)
+        nama.text = item.nama
+        nama.setTextColor(ctx.cTeks)
+        keterangan.text = if (item.folder) (if (item.jumlahIsi >= 0) "${item.jumlahIsi} item" else "") else formatUkuran(item.ukuran)
+        keterangan.setTextColor(ctx.cTeks2)
+        background = Ui.panel(ctx, ctx.cPanel, if (dipilih) ctx.cAksen else ctx.cGaris, 9)
+    }
 }

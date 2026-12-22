@@ -62,6 +62,8 @@ class ItemBerkas(
     val lokasi: String? = null,
     /** Entri di dalam arsip: tidak ada berkas nyata, jadi tanpa gambar mini. */
     val dalamArsip: Boolean = false,
+    /** Judul grup di mode Berkas terbaru (HARI INI, KEMARIN). Null untuk berkas biasa. */
+    val penanda: String? = null,
 ) {
     val nama: String get() = file.name
     val jalur: String get() = file.path

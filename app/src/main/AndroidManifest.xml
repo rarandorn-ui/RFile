@@ -31,6 +31,8 @@
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
     <!-- Untuk fitur Pasang APK di dalam RFile -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- Set sebagai wallpaper dari gambar di Jelajah -->
+    <uses-permission android:name="android.permission.SET_WALLPAPER" />
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
 
     <!-- Android 10 ke bawah: menyimpan ke folder Download/RFile kalau pemilih folder tidak ada -->
@@ -102,6 +104,27 @@
             android:exported="false"
             android:label="Arsip"
             android:theme="@style/Theme.Rfile" />
+
+        <!-- Sampah: berkas yang dihapus dari Jelajah, bisa dipulihkan -->
+        <activity
+            android:name=".SampahActivity"
+            android:exported="false"
+            android:label="Sampah"
+            android:theme="@style/Theme.Rfile" />
+
+        <!-- Checksum MD5 dan SHA-256 untuk satu berkas -->
+        <activity
+            android:name=".ChecksumActivity"
+            android:exported="false"
+            android:label="Checksum"
+            android:theme="@style/Theme.Rfile" />
+
+        <!-- Dibuka dari pintasan di layar utama. Tanpa layar, langsung meneruskan ke Jelajah atau pembuka berkas -->
+        <activity
+            android:name=".PintasanActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:theme="@android:style/Theme.NoDisplay" />
 
         <activity
             android:name=".PenampilActivity"
