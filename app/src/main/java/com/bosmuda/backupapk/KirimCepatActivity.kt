@@ -867,7 +867,7 @@ class KirimCepatActivity : DasarActivity() {
             .setDesiredBarcodeFormats(ScanOptions.QR_CODE)
             .setPrompt("Arahkan kamera ke QR code pengirim")
             .setBeepEnabled(false)
-            .setOrientationLocked(false) // scanner ikut posisi HP; layar Kirim Cepat tetap tegak lewat manifest
+            .setOrientationLocked(true) // scanner dikunci tegak seperti layar Kirim Cepat
         scanner.launch(opsi)
     }
 

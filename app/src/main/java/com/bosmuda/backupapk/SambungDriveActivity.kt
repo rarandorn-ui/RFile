@@ -101,7 +101,7 @@ class SambungDriveActivity : DasarActivity() {
             ),
             0,
         )
-        tambah(Ui.tombol(this, "Buka Google Drive", GayaTombol.UTAMA) {
+        tambah(Ui.tombol(this, "Segera hadir", GayaTombol.GARIS) {
             Ui.toast(this, "Penjelajahan Drive belum tersedia. Menyusul di tahap berikutnya.")
         }, 14)
         tambah(Ui.tombol(this, "Putuskan akun", GayaTombol.MERAH) { putus() }, 8)

@@ -115,7 +115,7 @@ class BarisCentang(ctx: Context) : LinearLayout(ctx), Checkable {
         ikon.scaleType = ImageView.ScaleType.FIT_CENTER
         addView(ikon, LinearLayout.LayoutParams(px(40), px(40)).apply { marginStart = px(8) })
         nama.textSize = 15f
-        nama.setTextColor(0xFF212121.toInt())
+        nama.setTextColor(ctx.cTeks) // ikut tema: terang di mode gelap, gelap di mode terang
         nama.maxLines = 1
         nama.ellipsize = TextUtils.TruncateAt.END
         addView(nama, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = px(12) })
