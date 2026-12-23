@@ -193,6 +193,7 @@ class DriveJelajahActivity : DasarActivity() {
                 }
             },
         )
+        tampilGrid = bacaTampilGrid()
         terapkanMode()
         perbaruiFab()
         muat()
@@ -422,7 +423,29 @@ class DriveJelajahActivity : DasarActivity() {
 
     private fun gantiMode() {
         tampilGrid = !tampilGrid
+        simpanTampilGrid(tampilGrid)
         terapkanMode()
+    }
+
+    /** Membaca pilihan grid atau daftar terakhir dari penyimpanan aplikasi RFile. Default: grid. */
+    private fun bacaTampilGrid(): Boolean = try {
+        getSharedPreferences(PREF_DRIVE, MODE_PRIVATE).getBoolean(KUNCI_TAMPIL_GRID, true)
+    } catch (e: Exception) {
+        true
+    }
+
+    /** Menyimpan pilihan grid atau daftar. Kalau gagal, tampilan tetap berubah, hanya tidak diingat. */
+    private fun simpanTampilGrid(nilai: Boolean) {
+        try {
+            getSharedPreferences(PREF_DRIVE, MODE_PRIVATE).edit().putBoolean(KUNCI_TAMPIL_GRID, nilai).apply()
+        } catch (e: Exception) {
+            // Tidak apa-apa: pilihan hanya tidak diingat setelah layar ditutup.
+        }
+    }
+
+    private companion object {
+        const val PREF_DRIVE = "drive_jelajah"
+        const val KUNCI_TAMPIL_GRID = "tampil_grid"
     }
 
     /** Menampilkan grid atau daftar sesuai pilihan. Kalau pesan sedang tampil, keduanya tetap disembunyikan. */
