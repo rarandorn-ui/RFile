@@ -50,9 +50,16 @@ object DriveApi {
     private const val FIELDS = "nextPageToken,files(id,name,mimeType,size,modifiedTime)"
 
     /** Semua isi [induk] (folder), folder di atas, lalu urut nama. [induk] = "root" untuk Drive saya. */
-    fun daftarIsi(ctx: Context, induk: String): List<BerkasDrive> {
+    fun daftarIsi(ctx: Context, induk: String): List<BerkasDrive> =
+        daftarKueri(ctx, "'" + induk.replace("\\", "\\\\").replace("'", "\\'") + "' in parents and trashed = false")
+
+    /** Kueri pencarian nama. Tanda kutip dan garis miring di kata yang dicari di-escape. */
+    fun kueriCari(kata: String): String =
+        "name contains '" + kata.replace("\\", "\\\\").replace("'", "\\'") + "' and trashed = false"
+
+    /** Berkas yang cocok dengan kueri Drive, per halaman. Dipakai untuk isi folder, berbintang, dibagikan, dan cari. */
+    fun daftarKueri(ctx: Context, kueri: String): List<BerkasDrive> {
         val hasil = ArrayList<BerkasDrive>()
-        val kueri = "'" + induk.replace("\\", "\\\\").replace("'", "\\'") + "' in parents and trashed = false"
         var halaman: String? = null
         var nomor = 0
         do {

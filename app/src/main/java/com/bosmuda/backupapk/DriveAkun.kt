@@ -18,6 +18,7 @@ object DriveAkun {
     fun klien(ctx: Context): GoogleSignInClient {
         val opsi = GoogleSignInOptions.Builder(GoogleSignInOptions.DEFAULT_SIGN_IN)
             .requestEmail()
+            .requestProfile()
             .requestScopes(Scope(SCOPE_DRIVE))
             .build()
         return GoogleSignIn.getClient(ctx, opsi)
@@ -35,6 +36,13 @@ object DriveAkun {
         } catch (e: Exception) {
             // Gagal menyimpan hanya berarti status tidak diingat di layar ini.
         }
+    }
+
+    /** Foto profil akun dari Google, kalau akun sudah memberi izin profil saat masuk. Null kalau tidak ada. */
+    fun fotoAkun(ctx: Context): String? = try {
+        GoogleSignIn.getLastSignedInAccount(ctx)?.photoUrl?.toString()
+    } catch (e: Exception) {
+        null
     }
 
     /**

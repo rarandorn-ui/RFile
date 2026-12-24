@@ -500,6 +500,7 @@ class JelajahActivity : DasarActivity(), IndeksPenyimpanan.Pantau {
                     BilahAksi.Butir(Ik.scissors, "Potong") { salinPotong(true) },
                     BilahAksi.Butir(Ik.edit, "Ganti nama", aktif = satu) { gantiNama() },
                     BilahAksi.Butir(Ik.archive, "Arsipkan") { arsipkan() },
+                    BilahAksi.Butir(Ik.upload, "Ke Drive") { keDrive() },
                     BilahAksi.Butir(Ik.trash, "Hapus", merah = true) { hapus() },
                 ),
             )
@@ -1032,6 +1033,19 @@ class JelajahActivity : DasarActivity(), IndeksPenyimpanan.Pantau {
     private fun pilihanFile(): List<File> = tampil.filter { it.jalur in dipilih }.map { it.file }
 
     // ---------- Operasi ----------
+
+    /** Membuka layar Drive dengan berkas yang dipilih. Folder tujuan dipilih di sana, lalu diunggah. */
+    private fun keDrive() {
+        val f = pilihanFile()
+        if (f.isEmpty()) return
+        startActivity(
+            Intent(this, DriveJelajahActivity::class.java)
+                .putStringArrayListExtra(EXTRA_DRIVE_BERKAS_LOKAL, ArrayList(f.map { it.absolutePath })),
+        )
+        dipilih.clear()
+        segarDaftar()
+        perbaruiKepala()
+    }
 
     private fun salinPotong(potong: Boolean) {
         val f = pilihanFile()

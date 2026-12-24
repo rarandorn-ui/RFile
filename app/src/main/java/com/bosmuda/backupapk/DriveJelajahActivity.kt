@@ -51,6 +51,10 @@ class DriveJelajahActivity : DasarActivity() {
     /** True: tampilan grid seperti Drive resmi. False: tampilan daftar. */
     private var tampilGrid = true
     private var menuBaruTerbuka = false
+    private var fotoTerpasang: String? = null
+    private var berkasLokal: List<Uri> = emptyList()
+    private lateinit var bannerLokal: LinearLayout
+    private lateinit var teksLokal: TextView
 
     /** Hanya satu tugas unggah, unduh, atau buat folder yang berjalan dalam satu waktu. */
     @Volatile private var tugasAktif = false
@@ -88,6 +92,7 @@ class DriveJelajahActivity : DasarActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         tumpukan.add(Pijakan("root", "Drive saya"))
+        berkasLokal = intent.getStringArrayListExtra(EXTRA_DRIVE_BERKAS_LOKAL).orEmpty().map { Uri.fromFile(java.io.File(it)) }
 
         val akar = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
 
@@ -102,6 +107,32 @@ class DriveJelajahActivity : DasarActivity() {
         akar.addView(jalurView, LinearLayout.LayoutParams(Ui.ISI, Ui.BUNGKUS))
 
         akar.addView(bilahUrut(), LinearLayout.LayoutParams(Ui.ISI, Ui.BUNGKUS))
+
+        // Berkas dari tombol Ke Drive di Jelajah: pilih folder tujuan dulu, lalu diunggah
+        teksLokal = Ui.teks(this, "", 13f, cTeks, tebal = true)
+        bannerLokal = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+            background = Ui.panel(this@DriveJelajahActivity, cPanel, cAksen, 10)
+            visibility = View.GONE
+            addView(teksLokal)
+            addView(
+                Ui.tombol(this@DriveJelajahActivity, "Unggah ke folder ini", GayaTombol.UTAMA) { unggahLokal() },
+                LinearLayout.LayoutParams(Ui.ISI, Ui.BUNGKUS).apply { topMargin = dp(10) },
+            )
+            addView(
+                Ui.tombol(this@DriveJelajahActivity, "Batal", GayaTombol.GARIS) {
+                    berkasLokal = emptyList()
+                    perbaruiBannerLokal()
+                },
+                LinearLayout.LayoutParams(Ui.ISI, Ui.BUNGKUS).apply { topMargin = dp(8) },
+            )
+        }
+        akar.addView(bannerLokal, LinearLayout.LayoutParams(Ui.ISI, Ui.BUNGKUS).apply {
+            leftMargin = dp(14)
+            rightMargin = dp(14)
+            bottomMargin = dp(6)
+        })
 
         kartuNama = Ui.teks(this, "", 13f, cTeks, tebal = true, satuBaris = true)
         kartuSub = Ui.teks(this, "", 11.5f, cTeks2, satuBaris = true).apply { setPadding(0, dp(3), 0, 0) }
@@ -196,6 +227,7 @@ class DriveJelajahActivity : DasarActivity() {
         tampilGrid = bacaTampilGrid()
         terapkanMode()
         perbaruiFab()
+        perbaruiBannerLokal()
         muat()
     }
 
@@ -218,7 +250,7 @@ class DriveJelajahActivity : DasarActivity() {
                 LinearLayout.LayoutParams(Ui.BUNGKUS, Ui.BUNGKUS).apply { marginStart = dp(10) },
             )
         }
-        belumAda(pencari, "Pencarian belum tersedia di RFile")
+        pencari.setOnClickListener { tanyaCari() }
 
         avatarView = Ui.teks(this, "?", 15f, cDiAksen, tebal = true).apply {
             gravity = Gravity.CENTER
@@ -249,7 +281,7 @@ class DriveJelajahActivity : DasarActivity() {
     private fun bilahTab(): LinearLayout {
         val tabDrive = tabItem("Drive Saya", true).apply { setOnClickListener { keAkar() } }
         val tabKomputer = tabItem("Komputer", false)
-        belumAda(tabKomputer, "Tab Komputer belum tersedia di RFile")
+        tabKomputer.visibility = View.GONE
 
         val deret = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -301,11 +333,11 @@ class DriveJelajahActivity : DasarActivity() {
     /** Menu bawah: Beranda, Berbintang, Dibagikan (belum ada), dan File (aktif, kembali ke Drive saya). */
     private fun bilahBawah(): LinearLayout {
         val beranda = itemNav(Ik.home, "Beranda", false)
-        belumAda(beranda, "Beranda belum tersedia di RFile")
+        beranda.setOnClickListener { keAkar() }
         val berbintang = itemNav(Ik.star, "Berbintang", false)
-        belumAda(berbintang, "Berbintang belum tersedia di RFile")
+        berbintang.setOnClickListener { bukaSpesial("bintang", "Berbintang") }
         val dibagikan = itemNav(Ik.user, "Dibagikan", false)
-        belumAda(dibagikan, "Dibagikan belum tersedia di RFile")
+        dibagikan.setOnClickListener { bukaSpesial("dibagikan", "Dibagikan") }
         val berkasNav = itemNav(Ik.folder, "File", true)
         berkasNav.setOnClickListener { keAkar() }
 
@@ -358,7 +390,7 @@ class DriveJelajahActivity : DasarActivity() {
                 FrameLayout.LayoutParams(dp(22), dp(22), Gravity.CENTER),
             )
         }
-        belumAda(kamera, "Kamera belum tersedia di RFile")
+        kamera.visibility = View.GONE
         fabKamera = kamera
 
         fabIkon = Ui.ikon(this, Ik.plus, 20, cDiAksen)
@@ -468,7 +500,7 @@ class DriveJelajahActivity : DasarActivity() {
 
     private fun perbaruiFab() {
         fabMenu.visibility = if (menuBaruTerbuka) View.VISIBLE else View.GONE
-        fabKamera.visibility = if (menuBaruTerbuka) View.GONE else View.VISIBLE
+        fabKamera.visibility = View.GONE
         fabIkon.setImageResource(if (menuBaruTerbuka) Ik.x else Ik.plus)
         fabLabel.text = if (menuBaruTerbuka) "Tutup" else "Baru"
     }
@@ -477,11 +509,11 @@ class DriveJelajahActivity : DasarActivity() {
     private fun perbaruiKiri() {
         val didalamFolder = tumpukan.size > 1
         ikonKiri.setImageResource(if (didalamFolder) Ik.back else Ik.menu)
-        tombolKiri.alpha = if (didalamFolder) 1f else 0.55f
+        tombolKiri.alpha = 1f
     }
 
     private fun tekanKiri() {
-        if (tumpukan.size > 1) naik() else Ui.toast(this, "Menu belum tersedia di RFile")
+        if (tumpukan.size > 1) naik() else tampilMenuAkun()
     }
 
     /** Kembali ke Drive saya (folder akar). Tidak bisa dipakai saat ada tugas yang berjalan. */
@@ -495,6 +527,39 @@ class DriveJelajahActivity : DasarActivity() {
     private fun perbaruiAkun() {
         val email = DriveAkun.emailTersambung(this)
         avatarView.text = (email?.take(1) ?: "?").uppercase(Locale.ROOT)
+        // Foto profil Google kalau akunnya sudah memberi izin profil saat masuk. Kalau tidak, tetap huruf awal.
+        val foto = DriveAkun.fotoAkun(this)
+        if (foto == null) {
+            if (fotoTerpasang != null) {
+                avatarView.background = lingkaran(cAksen)
+                fotoTerpasang = null
+            }
+            return
+        }
+        if (foto == fotoTerpasang) return
+        Thread {
+            val bmp = runCatching {
+                java.net.URL(foto).openStream().use { android.graphics.BitmapFactory.decodeStream(it) }
+            }.getOrNull() ?: return@Thread
+            val bulat = bulatkan(bmp)
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                avatarView.text = ""
+                avatarView.background = android.graphics.drawable.BitmapDrawable(resources, bulat)
+                fotoTerpasang = foto
+            }
+        }.start()
+    }
+
+    /** Memotong gambar jadi lingkaran supaya pas di avatar. */
+    private fun bulatkan(bmp: android.graphics.Bitmap): android.graphics.Bitmap {
+        val keluar = android.graphics.Bitmap.createBitmap(bmp.width, bmp.height, android.graphics.Bitmap.Config.ARGB_8888)
+        val kanvas = android.graphics.Canvas(keluar)
+        val kuas = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+        kanvas.drawCircle(bmp.width / 2f, bmp.height / 2f, bmp.width / 2f, kuas)
+        kuas.xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.SRC_IN)
+        kanvas.drawBitmap(bmp, 0f, 0f, kuas)
+        return keluar
     }
 
     // ---------- Navigasi dan pemuatan ----------
@@ -523,10 +588,10 @@ class DriveJelajahActivity : DasarActivity() {
         perbaruiJalur()
         perbaruiKiri()
         perbaruiAkun()
-        fabKolom.visibility = View.VISIBLE
+        fabKolom.visibility = if (isKhusus(induk)) View.GONE else View.VISIBLE
         tampilPesan("Memuat daftar file", "Mohon tunggu sebentar.", emptyList())
         Thread {
-            val hasil = runCatching { DriveApi.daftarIsi(this@DriveJelajahActivity, induk) }
+            val hasil = runCatching { ambilIsi(induk) }
             runOnUiThread {
                 if (nomor != nomorMuat || isFinishing || isDestroyed) return@runOnUiThread
                 val galat = hasil.exceptionOrNull()
@@ -539,6 +604,77 @@ class DriveJelajahActivity : DasarActivity() {
                 }
             }
         }.start()
+    }
+
+    /** Berbintang, Dibagikan, dan hasil cari. Tidak punya folder sendiri, jadi tidak bisa menerima unggahan baru. */
+    private fun isKhusus(id: String): Boolean = id == "bintang" || id == "dibagikan" || id.startsWith("cari:")
+
+    /** Isi folder biasa, atau hasil khusus untuk Berbintang, Dibagikan, dan pencarian. */
+    private fun ambilIsi(induk: String): List<BerkasDrive> = when {
+        induk == "bintang" -> DriveApi.daftarKueri(this, "starred = true and trashed = false")
+        induk == "dibagikan" -> DriveApi.daftarKueri(this, "sharedWithMe = true and trashed = false")
+        induk.startsWith("cari:") -> DriveApi.daftarKueri(this, DriveApi.kueriCari(induk.removePrefix("cari:")))
+        else -> DriveApi.daftarIsi(this, induk)
+    }
+
+    /** Membuka layar khusus di dalam Drive saya, dengan tombol kembali ke Drive saya. */
+    private fun bukaSpesial(id: String, nama: String) {
+        if (tugasMasihJalan()) return
+        while (tumpukan.size > 1) tumpukan.removeAt(tumpukan.size - 1)
+        tumpukan.add(Pijakan(id, nama))
+        muat()
+    }
+
+    /** Pencarian nama. Hasilnya tampil sebagai layar khusus, sama seperti Berbintang. */
+    private fun tanyaCari() {
+        val kotak = android.widget.EditText(this).apply {
+            hint = "Nama berkas atau folder"
+            setSingleLine(true)
+        }
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Telusuri di Drive")
+            .setView(kotak)
+            .setPositiveButton("Cari") { _, _ ->
+                val kata = kotak.text.toString().trim()
+                if (kata.isNotEmpty()) bukaSpesial("cari:$kata", "Cari: $kata")
+            }
+            .setNegativeButton("Batal", null)
+            .show()
+    }
+
+    /** Menu di Drive saya: ganti akun atau keluar akun. */
+    private fun tampilMenuAkun() {
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Akun Drive")
+            .setItems(arrayOf("Ganti akun", "Keluar akun")) { _, pilihan ->
+                if (pilihan == 0) {
+                    masukUlang.launch(DriveAkun.klien(this).signInIntent)
+                } else {
+                    DriveAkun.putus(this) { _ ->
+                        if (!isFinishing && !isDestroyed) tampilSesiHabis()
+                    }
+                }
+            }
+            .setNegativeButton("Tutup", null)
+            .show()
+    }
+
+    /** Banner berkas dari Jelajah: tampil sampai diunggah atau dibatalkan. */
+    private fun perbaruiBannerLokal() {
+        bannerLokal.visibility = if (berkasLokal.isEmpty()) View.GONE else View.VISIBLE
+        teksLokal.text = "${berkasLokal.size} berkas siap diunggah. Buka folder tujuan, lalu tekan Unggah ke folder ini."
+    }
+
+    private fun unggahLokal() {
+        if (tugasMasihJalan()) return
+        if (isKhusus(tumpukan.last().id)) {
+            Ui.toast(this, "Buka folder tujuan dulu di Drive saya")
+            return
+        }
+        val kumpulan = berkasLokal
+        berkasLokal = emptyList()
+        perbaruiBannerLokal()
+        mulaiUnggah(kumpulan)
     }
 
     private fun tampilIsi(daftarBaru: List<BerkasDrive>) {
@@ -806,6 +942,10 @@ class DriveJelajahActivity : DasarActivity() {
     }
 
     private fun namaDanUkuran(uri: Uri): Pair<String, Long> {
+        if (uri.scheme == "file") {
+            val berkas = java.io.File(uri.path ?: "")
+            return berkas.name to berkas.length()
+        }
         var nama = "berkas"
         var ukuran = -1L
         contentResolver.query(uri, null, null, null, null)?.use { c ->
@@ -996,3 +1136,6 @@ class DriveJelajahActivity : DasarActivity() {
         }
     }
 }
+
+/** Kunci extra untuk berkas dari layar Jelajah (tombol Ke Drive). */
+const val EXTRA_DRIVE_BERKAS_LOKAL = "drive_berkas_lokal"

@@ -281,6 +281,24 @@ class BerandaActivity : DasarActivity(), IndeksPenyimpanan.Pantau {
             .show()
     }
 
+    /** Rincian angka Lainnya: apa saja yang ikut masuk ke sana, dan tombol pindai ulang indeks. */
+    private fun tampilRincianLainnya() {
+        val rincian = listOf(
+            "Data aplikasi dan sistem" to "Tidak bisa dibaca RFile per berkas, jadi hanya dihitung sebagai sisa.",
+            "Android/data dan Android/obb" to "Sengaja dilewati RFile.",
+            "Berkas belum terindeks" to "Indeks baru membaca sebagian berkas. Sisanya ikut masuk ke Lainnya.",
+        )
+        AlertDialog.Builder(this)
+            .setTitle("Lainnya")
+            .setMessage(
+                rincian.joinToString("\n\n") { "${it.first}\n${it.second}" } +
+                    "\n\nAngka ini perkiraan sisa, bukan jumlah berkas yang bisa dibuka.",
+            )
+            .setPositiveButton("Pindai ulang") { _, _ -> IndeksPenyimpanan.segarkan(this) }
+            .setNegativeButton("Tutup", null)
+            .show()
+    }
+
     private fun chevron(): ImageView = Ui.ikon(this, Ik.chev, 18, cTeks2).apply {
         layoutParams = LinearLayout.LayoutParams(dp(18), dp(18)).apply { marginStart = dp(8) }
     }
@@ -346,6 +364,26 @@ class BerandaActivity : DasarActivity(), IndeksPenyimpanan.Pantau {
         pita.addView(Ui.teks(this, "Analisis", 13f, cEmas, tebal = true))
         pita.addView(chevron().apply { setColorFilter(cEmas) })
         isi.addView(pita, LinearLayout.LayoutParams(Ui.ISI, Ui.BUNGKUS).apply { topMargin = dp(10) })
+
+        // Memori internal bisa dibuka langsung dari kartu ini, tidak hanya lewat strip Analisis
+        val bukaInternal = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER_VERTICAL
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+            background = Ui.panelTekan(this@BerandaActivity, cPanel, 10)
+            isClickable = true
+            setOnClickListener {
+                startActivity(
+                    JelajahActivity.folder(this@BerandaActivity, android.os.Environment.getExternalStorageDirectory().absolutePath),
+                )
+            }
+            addView(
+                Ui.teks(this@BerandaActivity, "Buka isi memori internal", 13.5f, cAksen, tebal = true, satuBaris = true),
+                LinearLayout.LayoutParams(0, Ui.BUNGKUS, 1f),
+            )
+            addView(chevron())
+        }
+        isi.addView(bukaInternal, LinearLayout.LayoutParams(Ui.ISI, Ui.BUNGKUS).apply { topMargin = dp(10) })
 
         // Aksi cepat: dulu ada di tab Kirim Cepat, sekarang langsung di Beranda
         val aksiCepat = listOf(
@@ -495,6 +533,10 @@ class BerandaActivity : DasarActivity(), IndeksPenyimpanan.Pantau {
             baris.addView(View(this).apply { background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(nilai.second) } }, LinearLayout.LayoutParams(dp(8), dp(8)).apply { marginEnd = dp(8) })
             baris.addView(Ui.teks(this, nama, 12.5f, cTeks2), LinearLayout.LayoutParams(0, Ui.BUNGKUS, 1f))
             baris.addView(Ui.teks(this, if (hasil == null) "…" else formatUkuran(nilai.first), 12.5f, cTeks, tebal = true))
+            if (nama == "Lainnya") {
+                baris.isClickable = true
+                baris.setOnClickListener { tampilRincianLainnya() }
+            }
             wadahLegenda.addView(baris)
         }
 
