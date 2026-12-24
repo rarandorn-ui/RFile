@@ -30,7 +30,7 @@ class PasangApkActivity : DasarActivity() {
     private lateinit var panelIzin: LinearLayout
     private val main = Handler(Looper.getMainLooper())
 
-    private var antrean: List<File> = emptyList()
+    private var antrean: List<Kiriman> = emptyList()
     private var posisi = 0
     private var sudahMulai = false
 
@@ -76,7 +76,7 @@ class PasangApkActivity : DasarActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         pasangTampilan(buatTampilan())
-        antrean = intent.getStringArrayListExtra(EXTRA_BERKAS).orEmpty().map { File(it) }
+        antrean = susunAntrean(intent.getStringArrayListExtra(EXTRA_BERKAS).orEmpty().map { File(it) })
 
         val saring = IntentFilter(AKSI_HASIL)
         if (Build.VERSION.SDK_INT >= 33) {
@@ -107,7 +107,7 @@ class PasangApkActivity : DasarActivity() {
             panelIzin.visibility = View.GONE
             if (!sudahMulai) {
                 sudahMulai = true
-                catat("Memasang ${antrean.size} berkas lewat pemasang Android...")
+                catat("Memasang ${antrean.size} aplikasi lewat pemasang Android...")
                 berikutnya()
             }
         } else {
@@ -127,38 +127,77 @@ class PasangApkActivity : DasarActivity() {
 
     // ---------- Pemasangan ----------
 
+    /** Satu kiriman di antrean: berkas .apk biasa, atau satu cadangan split yang bagiannya dipasang bersamaan. */
+    private class Kiriman(val judul: String, val berkas: List<File>, val dariCadanganSplit: Boolean)
+
+    /**
+     * Berkas di folder yang punya info.txt adalah cadangan split. Semua .apk di folder itu dijadikan satu kiriman
+     * supaya dipasang bersamaan. Berkas lain tetap satu kiriman untuk satu berkas.
+     */
+    private fun susunAntrean(awal: List<File>): List<Kiriman> {
+        val hasil = mutableListOf<Kiriman>()
+        val sudahAda = mutableSetOf<String>()
+        for (berkas in awal) {
+            if (berkas.absolutePath in sudahAda) continue
+            val folder = berkas.parentFile
+            val bagian = if (folder != null && CadanganSplit.adalahFolderCadangan(folder)) {
+                CadanganSplit.bagianDalam(folder)
+            } else {
+                emptyList()
+            }
+            if (folder != null && bagian.isNotEmpty()) {
+                sudahAda.addAll(bagian.map { it.absolutePath })
+                hasil += Kiriman(folder.name, bagian, true)
+            } else {
+                sudahAda += berkas.absolutePath
+                hasil += Kiriman(berkas.name, listOf(berkas), false)
+            }
+        }
+        return hasil
+    }
+
     private fun berikutnya() {
         if (posisi >= antrean.size) {
             catat("\nSelesai.")
             return
         }
-        val berkas = antrean[posisi]
+        val kiriman = antrean[posisi]
         posisi++
-        catat("\n$posisi/${antrean.size}  ${berkas.name}")
-        pasang(berkas)
+        catat("\n$posisi/${antrean.size}  ${kiriman.judul}")
+        pasang(kiriman)
     }
 
-    private fun pasang(berkas: File) {
-        if (!berkas.isFile || !berkas.name.endsWith(".apk", ignoreCase = true)) {
+    private fun pasang(kiriman: Kiriman) {
+        val apk = kiriman.berkas.filter { it.isFile && it.name.endsWith(".apk", ignoreCase = true) }
+        if (apk.isEmpty()) {
             catat("  Dilewati: bukan file .apk")
             main.post { berikutnya() }
             return
         }
         Thread {
             try {
-                // APK gabungan dari versi lama bisa punya tanda tangan rusak: diperbaiki dulu, di salinan sementara
-                val (siap, diperbaiki) = Penandatangan.siapkanUntukPasang(this, berkas)
-                if (diperbaiki) catat("  Tanda tangan APK gabungan diperbaiki (ditandatangani ulang dengan kunci RFile)")
+                val siapList: List<Pair<String, File>> = if (kiriman.dariCadanganSplit) {
+                    // Cadangan split dipasang apa adanya, semua bagian dalam satu sesi, tanda tangan asli tidak diubah
+                    catat("  Aplikasi terpisah: ${apk.size} bagian dipasang bersamaan, tanda tangan asli dipertahankan")
+                    apk.map { it.name to it }
+                } else {
+                    // APK gabungan dari versi lama bisa punya tanda tangan rusak: diperbaiki dulu, di salinan sementara
+                    val (siap, diperbaiki) = Penandatangan.siapkanUntukPasang(this, apk[0])
+                    if (diperbaiki) catat("  Tanda tangan APK gabungan diperbaiki (ditandatangani ulang dengan kunci RFile)")
+                    listOf("base.apk" to siap)
+                }
                 val pemasang = packageManager.packageInstaller
                 val param = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
-                param.setSize(siap.length())
+                param.setSize(siapList.sumOf { it.second.length() })
                 val id = pemasang.createSession(param)
                 sesiAktif = id
                 pemasang.openSession(id).use { sesi ->
-                    siap.inputStream().use { masuk ->
-                        sesi.openWrite("base.apk", 0, siap.length()).use { keluar ->
-                            masuk.copyTo(keluar)
-                            sesi.fsync(keluar)
+                    for ((nama, berkas) in siapList) {
+                        berkas.inputStream().use { masuk ->
+                            sesi.openWrite(nama, 0, berkas.length()).use { keluar ->
+                                masuk.copyTo(keluar)
+                                sesi.fsync(keluar)
+                            }
                         }
                     }
                     val hasil = Intent(AKSI_HASIL).setPackage(packageName)

@@ -125,13 +125,18 @@ class MainActivity : DasarActivity() {
             return@registerForActivityResult
         }
 
+        // Folder RFile dibuat otomatis di dalam folder yang dipilih, kecuali folder yang dipilih memang RFile
+        val tujuan = buatFolderRFileDi(uri) ?: run {
+            Toast.makeText(this, "Folder RFile tidak bisa dibuat di sini. Berkas disimpan langsung di folder ini.", Toast.LENGTH_LONG).show()
+            uri
+        }
         val kunci = if (sedangPilihSd) KUNCI_SD else KUNCI_INTERNAL
         getSharedPreferences(PREF, MODE_PRIVATE)
             .edit()
-            .putString(kunci, uri.toString())
+            .putString(kunci, tujuan.toString())
             .apply()
 
-        if (sedangPilihSd) folderSd = uri else folderInternal = uri
+        if (sedangPilihSd) folderSd = tujuan else folderInternal = tujuan
         tampilkanFolder()
 
         // Kalau ada pekerjaan yang menunggu folder ini, langsung dilanjutkan
@@ -216,12 +221,22 @@ class MainActivity : DasarActivity() {
         val prefs = getSharedPreferences(PREF, MODE_PRIVATE)
         folderInternal = prefs.getString(KUNCI_INTERNAL, null)?.let { Uri.parse(it) }
         folderSd = prefs.getString(KUNCI_SD, null)?.let { Uri.parse(it) }
+        // Pilihan "Simpan ke" diingat, supaya tidak kembali ke Memori internal setiap aplikasi dibuka
+        if (prefs.getBoolean(KUNCI_PILIH_SD, false)) rbSd.isChecked = true else rbInternal.isChecked = true
         tampilkanFolder()
 
-        rgTujuan.setOnCheckedChangeListener { _, _ -> tampilkanFolder() }
+        rgTujuan.setOnCheckedChangeListener { _, _ ->
+            getSharedPreferences(PREF, MODE_PRIVATE).edit().putBoolean(KUNCI_PILIH_SD, rbSd.isChecked).apply()
+            tampilkanFolder()
+        }
         btnPilihFolder.setOnClickListener {
             sedangPilihSd = rbSd.isChecked
-            bukaPemilihFolder()
+            if (sedangPilihSd) pilihKartuSd() else bukaPemilihFolder()
+        }
+        // Pertama kali dibuka dan belum ada tujuan: tanya sekali. Bisa diganti kapan saja di sini.
+        if (folderInternal == null && folderSd == null && !prefs.getBoolean(KUNCI_SUDAH_TANYA, false)) {
+            prefs.edit().putBoolean(KUNCI_SUDAH_TANYA, true).apply()
+            tanyaFolderTujuan()
         }
         btnCadangkan.setOnClickListener { cadangkan() }
         btnKirimCepat.setOnClickListener { bukaPilihKirim() }
@@ -442,11 +457,44 @@ class MainActivity : DasarActivity() {
             )
             .setPositiveButton("Pilih folder") { _, _ ->
                 sedangPilihSd = rbSd.isChecked
-                bukaPemilihFolder()
+                if (sedangPilihSd) pilihKartuSd() else bukaPemilihFolder()
             }
             .setNegativeButton("Nanti") { _, _ -> lanjutSetelahFolder = null }
             .setOnCancelListener { lanjutSetelahFolder = null }
             .show()
+    }
+
+    /**
+     * Membuat folder RFile di dalam folder yang dipilih. Kalau sudah ada, dipakai ulang.
+     * Kalau folder yang dipilih sendiri bernama RFile, langsung dipakai. Null kalau gagal.
+     */
+    private fun buatFolderRFileDi(pilihan: Uri): Uri? {
+        val folder = DocumentFile.fromTreeUri(this, pilihan) ?: return null
+        if (folder.name.equals("RFile", ignoreCase = true)) return folder.uri
+        folder.findFile("RFile")?.takeIf { it.isDirectory }?.let { return it.uri }
+        return folder.createDirectory("RFile")?.uri
+    }
+
+    /**
+     * Kartu SD: RFile langsung dibuat di akar kartu, tanpa folder perantara. Pemilih folder Android
+     * tidak mengizinkan akar kartu dipilih, jadi butuh izin Akses ke semua file.
+     */
+    private fun pilihKartuSd() {
+        if (!Penyimpanan.punyaAkses(this)) {
+            lanjutSetelahFolder = null
+            Toast.makeText(this, "Izinkan Akses ke semua file dulu, lalu kembali ke RFile.", Toast.LENGTH_LONG).show()
+            Penyimpanan.bukaPengaturanAkses(this)
+            return
+        }
+        val uri = folderSdOtomatis()
+        if (uri == null) {
+            lanjutSetelahFolder = null
+            Toast.makeText(this, "Kartu SD tidak ditemukan atau tidak bisa ditulis.", Toast.LENGTH_LONG).show()
+            return
+        }
+        val lanjut = lanjutSetelahFolder
+        lanjutSetelahFolder = null
+        lanjut?.invoke()
     }
 
     private fun tampilkanFolder() {
@@ -592,21 +640,26 @@ class MainActivity : DasarActivity() {
                             out.use { keluar -> masuk.copyTo(keluar) }
                         }
                     } else {
-                        // Aplikasi terpisah (split): digabung dulu jadi satu .apk di cache, lalu disalin ke folder tujuan
-                        val gabungan = GabungSplit.gabung(
-                            this@MainActivity,
-                            app.sumber.map { File(it) },
-                            File(File(cacheDir, "gabung").apply { mkdirs() }, "$dasarNama.apk")
-                        )
+                        // Aplikasi terpisah (split): semua bagian disalin apa adanya ke folder sendiri, tidak digabung
+                        // dan tidak ditandatangani ulang, supaya tanda tangan asli tetap utuh dan bisa dipasang bersamaan
+                        val bagian = app.sumber.map { File(it) }
+                        val folderApp = CadanganSplit.folderUnik(root, dasarNama)
                         try {
-                            val tujuanFile = BerkasUtil.buatBerkas(root, "$dasarNama.apk") ?: throw IllegalStateException("file tujuan tidak bisa dibuat di folder ini")
-                            val out = contentResolver.openOutputStream(tujuanFile.uri)
-                                ?: throw IllegalStateException("file tujuan tidak bisa dibuka untuk ditulis")
-                            gabungan.inputStream().use { masuk ->
-                                out.use { keluar -> masuk.copyTo(keluar) }
-                            }
-                        } finally {
-                            gabungan.delete()
+                            CadanganSplit.salinBagian(this@MainActivity, folderApp, bagian)
+                            // info.txt ditulis paling akhir: penanda bahwa folder ini sudah lengkap
+                            val dasarApk = bagian.firstOrNull { it.name == "base.apk" } ?: bagian[0]
+                            CadanganSplit.tulisInfo(
+                                this@MainActivity,
+                                folderApp,
+                                app.nama,
+                                app.paket,
+                                app.versi,
+                                CadanganSplit.sidikJari(dasarApk),
+                                bagian.map { it.name },
+                            )
+                        } catch (e: Exception) {
+                            runCatching { folderApp.delete() }
+                            throw e
                         }
                     }
                     berhasil++
@@ -1014,6 +1067,8 @@ class MainActivity : DasarActivity() {
         private const val PREF = "pengaturan"
         private const val KUNCI_INTERNAL = "folder_internal"
         private const val KUNCI_SD = "folder_sd"
+        private const val KUNCI_PILIH_SD = "pilih_sd"
+        private const val KUNCI_SUDAH_TANYA = "sudah_tanya_tujuan"
         private const val LINK_DUKUNG = "https://saweria.co/RizkyAhmad9"
         private const val KUNCI_CENTANG = "dicentang"
 
