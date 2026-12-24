@@ -35,7 +35,7 @@ import java.util.Locale
  * Menjelajah isi Google Drive dengan susunan mirip Drive resmi: tampilan grid atau daftar,
  * tombol Baru untuk unggah dan folder baru, dan menu bawah.
  * Unggah, unduh, buat folder, dan pindah ke Sampah Drive sudah berfungsi.
- * Pencarian, urutan, tab Komputer, kamera, dan menu bawah masih nonaktif.
+ * Pencarian, Beranda, Berbintang, dan Dibagikan sudah berfungsi. Tab Komputer dan tombol kamera dihapus.
  */
 class DriveJelajahActivity : DasarActivity() {
 
@@ -74,7 +74,6 @@ class DriveJelajahActivity : DasarActivity() {
     private lateinit var kisi: GridView
     private lateinit var fabKolom: LinearLayout
     private lateinit var fabMenu: LinearLayout
-    private lateinit var fabKamera: View
     private lateinit var fabIkon: ImageView
     private lateinit var fabLabel: TextView
 
@@ -277,16 +276,13 @@ class DriveJelajahActivity : DasarActivity() {
         }
     }
 
-    /** Dua tab: Drive Saya (aktif) dan Komputer (belum ada). */
+    /** Tab Drive Saya. Tab Komputer dihapus karena belum bisa dibuat di RFile. */
     private fun bilahTab(): LinearLayout {
         val tabDrive = tabItem("Drive Saya", true).apply { setOnClickListener { keAkar() } }
-        val tabKomputer = tabItem("Komputer", false)
-        tabKomputer.visibility = View.GONE
 
         val deret = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             addView(tabDrive, LinearLayout.LayoutParams(0, Ui.BUNGKUS, 1f))
-            addView(tabKomputer, LinearLayout.LayoutParams(0, Ui.BUNGKUS, 1f))
         }
         return LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -383,16 +379,6 @@ class DriveJelajahActivity : DasarActivity() {
             )
         }
 
-        val kamera = FrameLayout(this).apply {
-            background = lingkaran(cPanel2, cGaris)
-            addView(
-                Ui.ikon(this@DriveJelajahActivity, Ik.camera, 22, cTeks2),
-                FrameLayout.LayoutParams(dp(22), dp(22), Gravity.CENTER),
-            )
-        }
-        kamera.visibility = View.GONE
-        fabKamera = kamera
-
         fabIkon = Ui.ikon(this, Ik.plus, 20, cDiAksen)
         fabLabel = Ui.teks(this, "Baru", 14f, cDiAksen, tebal = true)
         val tombolBaru = LinearLayout(this).apply {
@@ -412,7 +398,6 @@ class DriveJelajahActivity : DasarActivity() {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.END
             addView(fabMenu, LinearLayout.LayoutParams(Ui.BUNGKUS, Ui.BUNGKUS).apply { bottomMargin = dp(12) })
-            addView(fabKamera, LinearLayout.LayoutParams(dp(52), dp(52)).apply { bottomMargin = dp(12) })
             addView(tombolBaru, LinearLayout.LayoutParams(Ui.BUNGKUS, Ui.BUNGKUS))
         }
     }
@@ -443,12 +428,6 @@ class DriveJelajahActivity : DasarActivity() {
         gambar.setColor(warna)
         if (garis != null) gambar.setStroke(dp(1), garis)
         return gambar
-    }
-
-    /** Tombol yang belum ada di RFile: tampil pudar, dan kalau diketuk menjelaskan kenapa belum bisa dipakai. */
-    private fun belumAda(v: View, pesan: String) {
-        v.alpha = 0.55f
-        v.setOnClickListener { Ui.toast(this, pesan) }
     }
 
     // ---------- Tampilan grid dan daftar, menu Baru, dan tombol kiri ----------
@@ -500,7 +479,6 @@ class DriveJelajahActivity : DasarActivity() {
 
     private fun perbaruiFab() {
         fabMenu.visibility = if (menuBaruTerbuka) View.VISIBLE else View.GONE
-        fabKamera.visibility = View.GONE
         fabIkon.setImageResource(if (menuBaruTerbuka) Ik.x else Ik.plus)
         fabLabel.text = if (menuBaruTerbuka) "Tutup" else "Baru"
     }
