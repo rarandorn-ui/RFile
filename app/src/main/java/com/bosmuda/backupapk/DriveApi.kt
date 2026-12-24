@@ -124,9 +124,10 @@ object DriveApi {
             .toString()
             .toByteArray(Charsets.UTF_8)
         val sesi: String = dengan(ctx, "$UNGGAH?uploadType=resumable&fields=id", "POST", { kon ->
-            kirimBadan(kon, badan)
+            // Header harus diatur sebelum isi dikirim. Setelah isi ditulis, koneksi sudah tersambung
             kon.setRequestProperty("X-Upload-Content-Type", mime)
             if (ukuran >= 0) kon.setRequestProperty("X-Upload-Content-Length", ukuran.toString())
+            kirimBadan(kon, badan)
         }, true) { kon, kode ->
             if (kode !in 200..299) throw IOException(pesanError(kode, bacaTeks(kon, kode)))
             kon.getHeaderField("Location") ?: throw IOException("Drive tidak memberi alamat unggah.")
